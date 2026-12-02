@@ -129,7 +129,7 @@
     return (bits.join(' · ') || 'Mark') + (where ? ' (' + where + ')' : '');
   }
   function newId() { return 'nd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
-  var FIELDS = ['id', 'ts', 'session', 'block', 'variety', 'row', 'tree', 'treeFrom', 'treeTo', 'rating', 'estimate', 'count', 'kg', 'acc', 'heading', 'interpolated', 'photoCount', 'estNutsPerTree', 'estKgHa', 'dropTHa', 'nutsPerM2', 'kgPerTree', 'areaM2', 'yieldLossPct', 'by'];
+  var FIELDS = ['id', 'ts', 'session', 'block', 'variety', 'row', 'tree', 'treeFrom', 'treeTo', 'rating', 'estimate', 'count', 'kg', 'acc', 'heading', 'interpolated', 'photoCount', 'estNutsPerTree', 'estKgHa', 'dropTHa', 'nutsPerM2', 'kgPerTree', 'areaM2', 'yieldLossPct', 'nisG', 'nisDiameterMm', 'nisLowG', 'nisHighG', 'nisSizeBand', 'nisSource', 'nisMix', 'by'];
 
   // ---- KML ----
   function buildKml(data, opts) {
@@ -180,12 +180,12 @@
       var ts = num(d.ts) || (when ? Date.parse(when) : NaN);
       var rt = ratingFrom(d.rating) || (!d.app ? ratingFrom((name.match(/severe|very high|heavy|moderate|minimal|trace|nil|light|low|medium|med|high/i) || [''])[0]) : '');
       marks.push({ id: d.id || '', ts: isFinite(ts) ? ts : Date.now(), lat: lat, lon: lon, acc: num(d.acc), session: d.session || '', block: d.block || '', variety: d.variety || '',
-        row: d.row || '', tree: d.tree || '', treeFrom: num(d.treeFrom), treeTo: num(d.treeTo), estimate: num(d.estimate), heading: num(d.heading), interpolated: d.interpolated === 'true' || undefined, photoCount: num(d.photoCount), estNutsPerTree: num(d.estNutsPerTree), estKgHa: num(d.estKgHa), dropTHa: num(d.dropTHa), nutsPerM2: num(d.nutsPerM2), kgPerTree: num(d.kgPerTree), areaM2: num(d.areaM2), yieldLossPct: num(d.yieldLossPct), rating: rt, count: num(d.count), kg: num(d.kg), by: d.by || '', name: name });
+        row: d.row || '', tree: d.tree || '', treeFrom: num(d.treeFrom), treeTo: num(d.treeTo), estimate: num(d.estimate), heading: num(d.heading), interpolated: d.interpolated === 'true' || undefined, photoCount: num(d.photoCount), estNutsPerTree: num(d.estNutsPerTree), estKgHa: num(d.estKgHa), dropTHa: num(d.dropTHa), nutsPerM2: num(d.nutsPerM2), kgPerTree: num(d.kgPerTree), areaM2: num(d.areaM2), yieldLossPct: num(d.yieldLossPct), nisG: num(d.nisG), nisDiameterMm: num(d.nisDiameterMm), nisLowG: num(d.nisLowG), nisHighG: num(d.nisHighG), nisSizeBand: d.nisSizeBand || '', nisSource: d.nisSource || '', nisMix: d.nisMix || '', rating: rt, count: num(d.count), kg: num(d.kg), by: d.by || '', name: name });
     });
     return { marks: marks };
   }
   // ---- CSV ----
-  var CSV_HEAD = ['time', 'lat', 'lon', 'accuracy_m', 'block', 'variety', 'row', 'tree', 'tree_from', 'tree_to', 'rating', 'rating_1to5', 'estimate', 'count', 'weight_kg', 'heading', 'interpolated', 'photo_count', 'est_nuts_per_tree', 'est_kg_ha', 'dropped_t_ha', 'nuts_per_m2', 'kg_per_tree', 'area_m2', 'yield_loss_pct', 'session', 'id', 'app'];
+  var CSV_HEAD = ['time', 'lat', 'lon', 'accuracy_m', 'block', 'variety', 'row', 'tree', 'tree_from', 'tree_to', 'rating', 'rating_1to5', 'estimate', 'count', 'weight_kg', 'heading', 'interpolated', 'photo_count', 'est_nuts_per_tree', 'est_kg_ha', 'dropped_t_ha', 'nuts_per_m2', 'kg_per_tree', 'area_m2', 'yield_loss_pct', 'nis_g', 'nis_diameter_mm', 'nis_low_g', 'nis_high_g', 'nis_size_band', 'nis_source', 'nis_mix', 'session', 'id', 'app'];
   function csvCell(v) { v = v == null ? '' : String(v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
   function buildCsv(data) {
     var rows = [CSV_HEAD.join(',')];
@@ -194,7 +194,7 @@
       var loss = m.yieldLossPct != null ? m.yieldLossPct : (tha != null && exp != null && exp > 0 ? Math.round(tha / exp * 1000) / 10 : '');
       rows.push([isoLocal(m.ts), (+m.lat).toFixed(7), (+m.lon).toFixed(7), m.acc != null ? Math.round(m.acc * 10) / 10 : '', m.block, m.variety, m.row, m.tree, m.treeFrom, m.treeTo,
         r ? r.label : '', r ? r.v + 1 : '', m.estimate, m.count, m.kg, m.heading != null ? Math.round(m.heading) : '', m.interpolated ? 'true' : '', m.photoCount, m.estNutsPerTree, m.estKgHa,
-        tha != null ? tha : (m.dropTHa != null ? m.dropTHa : ''), m.nutsPerM2, m.kgPerTree, m.areaM2, loss, m.session, m.id, 'macs-nut-drop-marker'].map(csvCell).join(','));
+        tha != null ? tha : (m.dropTHa != null ? m.dropTHa : ''), m.nutsPerM2, m.kgPerTree, m.areaM2, loss, m.nisG, m.nisDiameterMm, m.nisLowG, m.nisHighG, m.nisSizeBand, m.nisSource, m.nisMix, m.session, m.id, 'macs-nut-drop-marker'].map(csvCell).join(','));
     });
     return rows.join('\r\n') + '\r\n';
   }
@@ -218,6 +218,7 @@
       var g = function (n) { var i = ix(n); return i >= 0 ? r[i] : ''; };
       return { id: g('id'), ts: Date.parse(g('time')), lat: +g('lat'), lon: +g('lon'), acc: num(g('accuracy_m')), block: g('block'), variety: g('variety'), row: g('row'), tree: g('tree'), treeFrom: num(g('tree_from')), treeTo: num(g('tree_to')), estimate: num(g('estimate')), heading: num(g('heading')), interpolated: g('interpolated') === 'true' || undefined, photoCount: num(g('photo_count')), estNutsPerTree: num(g('est_nuts_per_tree')), estKgHa: num(g('est_kg_ha')),
         dropTHa: num(g('dropped_t_ha')), nutsPerM2: num(g('nuts_per_m2')), kgPerTree: num(g('kg_per_tree')), areaM2: num(g('area_m2')), yieldLossPct: num(g('yield_loss_pct')),
+        nisG: num(g('nis_g')), nisDiameterMm: num(g('nis_diameter_mm')), nisLowG: num(g('nis_low_g')), nisHighG: num(g('nis_high_g')), nisSizeBand: g('nis_size_band'), nisSource: g('nis_source'), nisMix: g('nis_mix'),
         rating: ratingFrom(g('rating')), count: num(g('count')), kg: num(g('weight_kg')), session: g('session') };
     }) };
   }

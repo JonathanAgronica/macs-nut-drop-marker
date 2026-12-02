@@ -225,3 +225,44 @@ header .help-fab{width:38px;height:38px}
 .ph-count em{font-style:normal}
 .ph-count em.ai{color:#e0aaff}
 .ai-res .ai-sub span{color:#e0aaff}
+
+/* ---------- Agronica nut size calculator ---------- */
+.nis-lab{grid-column:1 / -1}
+.nis-row{display:flex;gap:8px;align-items:stretch}
+.nis-row input{flex:1;min-width:0}
+.nis-row .soft{flex:none;min-height:40px;padding:0 14px;font-size:14px}
+.nis-row .soft.on{background:#ffb40022;border-color:var(--orange);color:var(--orange)}
+.ph-nis-src{margin:6px 0 0;line-height:1.35}
+.ph-size{margin-top:10px;padding:10px;border-radius:14px;background:#141414ee;border:1px solid #ffb40055}
+.ph-size[hidden]{display:none}
+.ph-size-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
+.ph-size-head b{font-size:16px}
+.ph-size-head span{font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--orange)}
+.ph-size-mode{margin-bottom:8px}
+.ph-size-mode button{min-height:40px;font-size:13px}
+#phSizeDiam[hidden],#phSizeBands[hidden],#phSizeMix[hidden]{display:none}
+.ph-diam-n{display:flex;flex-direction:column;gap:4px;margin-top:6px;font-size:12px;color:var(--dim);font-weight:600}
+.ph-diam-n input{height:40px;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:0 10px;font:inherit;font-size:16px}
+.ph-bands{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.ph-bands button{min-height:42px;border-radius:12px;background:var(--card2);border:1px solid var(--line);font-weight:800;font-size:14px;color:var(--dim)}
+.ph-bands button.on{background:var(--orange);color:var(--ink);border-color:var(--orange)}
+.mix-row{display:flex;align-items:center;gap:8px;margin-top:6px}
+.mix-row span{flex:1;font-size:13px;font-weight:700;color:var(--dim)}
+.mix-row input{width:96px;height:40px;background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:0 10px;font:inherit;font-size:16px}
+.ph-size-ref{margin-top:8px}
+.ph-size-graph-title{margin:10px 0 4px;font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--dim)}
+.ph-size-chart{background:#141414;border-radius:12px;border:1px solid var(--line);overflow:hidden;line-height:0}
+.ph-size-chart svg{display:block;width:100%;height:auto}
+.ph-size-legend{display:flex;flex-wrap:wrap;gap:6px 10px;margin-top:6px;font-size:11px;font-weight:700;color:var(--dim)}
+.ph-size-legend span{display:flex;align-items:center;gap:5px}
+.ph-size-legend i{display:inline-block;width:16px;height:8px;border-radius:2px}
+.ph-size-legend .lg-band{background:#ffb40055}
+.ph-size-legend .lg-10{height:3px;background:#ffb400}
+.ph-size-legend .lg-15{height:0;border-top:2px dashed #f3d2a4}
+.ph-size-legend .lg-fr{height:0;border-top:2px dotted #b6d81c}
+.ph-size-legend .lg-dot{width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #ffb400}
+.ph-size-legend .lg-opt.off{display:none}
+.ph-size-ex{margin:6px 0 0;font-size:12px;font-weight:700;line-height:1.35;color:#ffb400}
+.ph-size-ex.ok{color:var(--lime)}
+#phSizeUse{margin-top:8px}
+#phSize .ph-out{margin-top:4px}
