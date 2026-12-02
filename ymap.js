@@ -4,9 +4,9 @@
   'use strict';
   var TILE_URL = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
   var ATTR = 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community';
-  var SAVED_CACHE = 'myl-tiles-saved', SAVE_LIMIT = 1500, MAX_NATIVE = 18;   // Esri World Imagery has 'Map data not yet available' gaps at z19 over parts of rural QLD; z19 is upscaled from z18
+  var SAVED_CACHE = 'ndm-tiles-saved', SAVE_LIMIT = 1500, MAX_NATIVE = 18;   // Esri World Imagery has 'Map data not yet available' gaps at z19 over parts of rural QLD; z19 is upscaled from z18
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-  function imageryUrl() { return lsGet('myl-tile-url') || TILE_URL; }   // test hook
+  function imageryUrl() { return lsGet('ndm-tile-url') || TILE_URL; }   // test hook
 
   // ---- IDW heat layer ----
   var Heat = L.Layer.extend({
@@ -82,11 +82,15 @@
     }
     function popup(m) {
       var Y = root.YM, r = Y.rating(m.rating), rows = [['Rating', r ? r.label + ' (' + (r.v + 1) + ')' : '-']];
-      if (m.estimate != null) rows.push(['Estimate', m.estimate + (m.interpolated ? ' (interpolated)' : '')]);
+      if (m.estimate != null) rows.push(['Drop rating', m.estimate + (m.interpolated ? ' (interpolated)' : '')]);
+      var tha = Y.markDropTHa ? Y.markDropTHa(m) : null;
+      if (tha != null) rows.push(['Dropped', tha + ' t/ha NIS']);
       if (m.treeFrom != null) rows.push(['Trees', m.treeFrom + '-' + m.treeTo]);
+      if (m.nutsPerM2 != null) rows.push(['Ground', m.nutsPerM2 + ' nuts/m²']);
+      if (m.kgPerTree != null) rows.push(['Per tree', m.kgPerTree + ' kg dropped']);
       if (m.count != null) rows.push(['Nut count', m.count]);
-      if (m.kg != null) rows.push(['Bin weight', m.kg + ' kg']);
-      if (m.estKgHa != null) rows.push(['Photo est.', Math.round(m.estKgHa) + ' kg/ha']);
+      if (m.kg != null) rows.push(['Weight', m.kg + ' kg']);
+      if (m.estKgHa != null) rows.push(['Ground count', Math.round(m.estKgHa) + ' kg/ha dropped']);
       rows.push(['Row', m.row || '-'], ['Block', m.block || '-'], ['Time', Y.fmtLocal(m.ts)]);
       return '<div class="mm-pop"><b>' + Y.markTitle(m).replace(/</g, '&lt;') + '</b>' + rows.map(function (x) { return '<div class="pp-r"><span>' + x[0] + '</span><b>' + String(x[1]).replace(/</g, '&lt;') + '</b></div>'; }).join('') +
         '<div class="pp-a"><button type="button" class="soft" data-edit="' + m.id + '">Edit</button></div></div>';
@@ -95,7 +99,7 @@
       var el = opts.legend; if (!el) return;
       var Y = root.YM;
       if (st.mode === 'rating') el.innerHTML = Y.RATINGS.map(function (r) { return '<span class="lg"><i style="background:' + r.color + '"></i>' + r.label + '</span>'; }).join('') + '<span class="lg"><i class="faded"></i>Interpolated</span>';
-      else el.innerHTML = rg ? '<span class="lg-min">' + fmt(rg.min) + '</span><span class="lg-bar"></span><span class="lg-max">' + fmt(rg.max) + (st.mode === 'kg' ? ' kg' : st.mode === 'count' ? ' nuts' : '') + '</span>' : '<span class="dim">No ' + (st.mode === 'kg' ? 'weights' : st.mode === 'count' ? 'counts' : 'estimates') + ' yet</span>';
+      else el.innerHTML = rg ? '<span class="lg-min">' + fmt(rg.min) + '</span><span class="lg-bar"></span><span class="lg-max">' + fmt(rg.max) + (st.mode === 'kg' ? ' kg' : st.mode === 'count' ? ' nuts' : st.mode === 'tha' ? ' t/ha' : '') + '</span>' : '<span class="dim">No ' + (st.mode === 'kg' ? 'weights' : st.mode === 'count' ? 'counts' : st.mode === 'tha' ? 'drop estimates' : 'estimates') + ' yet</span>';
     }
     function fmt(v) { return Math.round(v * 10) / 10; }
     function fit(pts) { if (!pts.length) return; var b = L.latLngBounds(pts.map(function (p) { return [p.lat, p.lon]; })); map.fitBounds(b.pad(0.25), { maxZoom: 18, animate: false }); }

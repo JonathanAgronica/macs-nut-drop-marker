@@ -13,7 +13,7 @@
      adaptive bool (drop specks far smaller than the typical nut)                          */
 (function (root) {
   'use strict';
-  var DEFAULTS = { filter: 'green', enhance: false, thr: 50, minR: 8, maxR: 45, round: 45, smooth: 30,
+  var DEFAULTS = { filter: 'brown', enhance: false, thr: 50, minR: 8, maxR: 45, round: 45, smooth: 30,
     hMin: 48, hMax: 96, sat: 22, bri: 25, topN: 0, adaptive: true, adaptK: 0.6, otsuBias: 0 };
   var FILTERS = ['green', 'brown', 'shape', 'satval', 'hueband', 'lab', 'exg', 'otsu', 'edge'];
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -348,16 +348,26 @@
     if (o.topN > 0 && nuts.length > o.topN) nuts = nuts.slice(0, o.topN);
     return { nuts: nuts, mask: m, score: s, stats: { candidates: cand.length, cut: Math.round(cut * 100) / 100 } };
   }
-  // yield maths (estimate only)
-  function yieldEstimate(count, p) {
-    var cover = Math.max(0.1, +p.coverPct || 10) / 100, treesHa = 10000 / (Math.max(0.5, +p.rowSp || 8) * Math.max(0.5, +p.treeSp || 4));
-    var nutsTree = count / cover, kgHa = nutsTree * treesHa * (+p.nisG || 7.5) / 1000;
-    return { nutsPerTree: Math.round(nutsTree), treesHa: Math.round(treesHa), kgHa: Math.round(kgHa), tHa: Math.round(kgHa / 100) / 10 };
+  // Ground-sample maths (indicative only).
+  // nuts/m² = count / sample area. Dropped kg/ha NIS = nuts/m² × 10 000 m² × grams / 1000.
+  // kg/tree = that ÷ trees/ha, with trees/ha = 10 000 / (row spacing × tree spacing). Default bay 8 m × 3 m.
+  // Keep DROP_BANDS in step with yield.js (1 minimal < 0.25 t/ha … 5 severe ≥ 3 t/ha).
+  var DROP_BANDS = [0.25, 0.8, 1.6, 3];
+  function dropEstimate(count, p) {
+    p = p || {};
+    var area = Math.max(0.05, +p.areaM2 || 1);
+    var rowSp = Math.max(0.5, +p.rowSp || 8), treeSp = Math.max(0.5, +p.treeSp || 3);
+    var nis = +p.nisG > 0 ? +p.nisG : 7.5, n = Math.max(0, +count || 0);
+    var nutsM2 = n / area, bay = rowSp * treeSp, treesHa = 10000 / bay;
+    var kgHa = nutsM2 * 10000 * nis / 1000, kgTree = kgHa / treesHa, nutsTree = nutsM2 * bay;
+    return { nutsPerM2: Math.round(nutsM2 * 10) / 10, nutsPerTree: Math.round(nutsTree), kgPerTree: Math.round(kgTree * 100) / 100,
+      treesHa: Math.round(treesHa), kgHa: Math.round(kgHa), tHa: Math.round(kgHa / 100) / 10, areaM2: Math.round(area * 1000) / 1000,
+      rowSp: rowSp, treeSp: treeSp, nisG: nis };
   }
-  // t/ha NIS -> rating 1..5 (Australian orchards commonly ~2.5-4 t/ha NIS; tune with the block's own history)
-  var T_BANDS = [0.5, 2, 3.5, 5];
-  function ratingFromTHa(t) { var r = 1; for (var i = 0; i < T_BANDS.length; i++) if (t >= T_BANDS[i]) r = i + 2; return r; }
+  function yieldEstimate(count, p) { return dropEstimate(count, p); }
+  function ratingFromTHa(t) { var r = 1; t = +t; if (!isFinite(t) || t < 0) return 1; for (var i = 0; i < DROP_BANDS.length; i++) if (t >= DROP_BANDS[i]) r = i + 2; return r; }
   var api = { detect: detect, detectFast: detectFast, scoreMap: scoreMap, enhance: enhance, rgb2hsv: rgb2hsv, srgb2lab: srgb2lab, otsu: otsu,
-    yieldEstimate: yieldEstimate, ratingFromTHa: ratingFromTHa, T_BANDS: T_BANDS, FILTERS: FILTERS, DEFAULTS: DEFAULTS, adaptiveCut: adaptiveCut };
+    dropEstimate: dropEstimate, yieldEstimate: yieldEstimate, ratingFromTHa: ratingFromTHa, T_BANDS: DROP_BANDS, DROP_BANDS: DROP_BANDS,
+    FILTERS: FILTERS, DEFAULTS: DEFAULTS, adaptiveCut: adaptiveCut };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PhotoCount = api;
 })(typeof self !== 'undefined' ? self : this);

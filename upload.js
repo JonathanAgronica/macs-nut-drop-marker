@@ -8,7 +8,7 @@
    Payload contract: README.md "AgronicaWorld upload payload". */
 (function (root) {
   'use strict';
-  var QKEY = 'myl-upload-q-v1', DKEY = 'myl-device-id';
+  var QKEY = 'ndm-upload-q-v1', DKEY = 'ndm-device-id';
   var MAX_BYTES = 950000;    // server body limit is 1 MB; leave room for the JSON framing
   var HARD_BYTES = 1048576;  // express '1mb'
   var MAX_MARKS = 5000;      // server: at most 5000 marks per submission

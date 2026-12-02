@@ -25,7 +25,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     posts.push({ url: r.url(), status: r.status(), body: j });
   });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  if (prev) await page.evaluateOnNewDocument(dev => { try { localStorage.setItem('myl-device-id', dev); } catch (e) {} }, prev.deviceId);
+  if (prev) await page.evaluateOnNewDocument(dev => { try { localStorage.setItem('ndm-device-id', dev); } catch (e) {} }, prev.deviceId);
   await page.goto(URL, { waitUntil: 'networkidle0' });
 
   const cfg = await page.evaluate(() => ({ url: YM_CONFIG.INGEST_URL, ver: YM_CONFIG.APP_VERSION, key: !!YM_CONFIG.INGEST_KEY, enabled: Upload.enabled() }));

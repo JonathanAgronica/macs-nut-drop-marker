@@ -7,7 +7,8 @@
     INGEST_URL_PLACEHOLDER: 'https://170-64-148-102.sslip.io/api/yield/submit',
     AI_COUNT_URL: 'https://170-64-148-102.sslip.io/api/yield/ai-count',   // server-side AI nut count on AgronicaWorld (POST multipart: image + meta). Blank = AI button disabled. Never put API keys here: the OpenAI key lives on the server.
     FARM: '',                // optional default farm name
-    APP_VERSION: 'v4'
+    // Tags every AgronicaWorld upload as nut-drop data. Endpoints and the ingest key are unchanged.
+    APP_VERSION: 'ndm-v1'
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = cfg; else root.YM_CONFIG = cfg;
 })(typeof self !== 'undefined' ? self : this);

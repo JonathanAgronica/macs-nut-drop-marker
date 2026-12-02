@@ -1,27 +1,32 @@
-# Mac's Yield Marker (Agronica)
+# Mac's Nut Drop Marker (Agronica)
 
-Mobile web app (PWA) for estimating macadamia yield block by block, part of the **AgronicaWorld** toolbox by
-Agronica Pty Ltd (Bundaberg / Alloway QLD).
+Mobile web app (PWA) for rating macadamia **nut drop** and the drop in yield, block by block. Part of the
+**AgronicaWorld** toolbox by Agronica Pty Ltd (Bundaberg / Alloway QLD). Australian English.
 
-**Live:** https://jonathanagronica.github.io/macs-yield-marker/
+This is a standalone copy of Mac's Yield Marker. The name, export slug (`ndm_` / `macs-nut-drop-marker`) and
+storage prefixes (`ndm-` in localStorage, `ndm-` / `macs-nut-drop-marker` in the Cache API) are all different, so
+both apps can be installed on the same phone without sharing marks, queues or map tiles. GitHub Pages is one
+origin, so the prefix is what keeps them apart. This app does not use IndexedDB.
 
-Built for **driving down the rows**: huge one-tap rating buttons with beep / vibration / colour-flash confirmation,
-a GPS tree counter that prompts for a 1-5 estimate every 10 trees, and a heat map of each block. Data is exported as
-KML / CSV, and uploads to AgronicaWorld for block heat mapping (queued offline, with matched/unmatched feedback).
+Built for **driving down the rows**: huge one-tap nut-drop buttons with beep / vibration / colour-flash confirmation,
+a GPS tree counter that prompts for a 1–5 drop rating every 10 trees, and a heat map of each block (green = minimal
+drop, red = severe). Ground photos count fallen nuts and convert to nuts/m², dropped kg/ha and kg/tree. Data is
+exported as KML / CSV, and uploads to AgronicaWorld tagged `appVersion: ndm-v1` (queued offline).
 
-**v4:** the Photo tab's **AI count** is live - a server-side OpenAI vision count from AgronicaWorld shown as a
-second opinion beside the on-phone filters, with tap correction, cost notice and a per-phone counter. See
-[AI count (v4)](#ai-count-v4).
+The Photo tab's **AI count** is the same AgronicaWorld vision endpoint as the yield marker, with metadata
+`mode=ground-nuts` and `context=nut-drop` so the server can tell a ground count from a canopy count. See
+[AI count](#ai-count).
 
 ## Features
 
 - **Session start/stop** with GPS (`watchPosition`, track point every 2 s), block name, variety
   (A4, A16, A38, 741, 344, 246, 816, 842, 660, A203, MCT1, P, G, J, R, 47, Other), screen wake lock.
-- **Primary screen = yield estimate.** Five full-width buttons: VERY HIGH / HIGH / MEDIUM / LOW / NIL (ratings 5..1),
-  ~366 x 65 px each on a 390 x 844 phone. One tap saves a mark at the current GPS point with row, tree, heading.
+- **Primary screen = nut drop rating.** Five full-width buttons, worst at the top: SEVERE / HEAVY / MODERATE / LIGHT / MINIMAL
+  (ratings 5..1). 1 = trace nuts on the floor, 5 = a severe drop with a lot of yield on the ground. Green is little drop,
+  red is severe. One tap saves a mark at the current GPS point with row, tree, heading, and an indicative dropped t/ha.
 - **Rows:** big - / + row control; *Auto row* (Menu) adds 1 when GPS sees a U-turn at the row end. Changing row resets the tree count.
-- **Tree counting + 10-tree prompts:** trees = distance travelled along the row / tree spacing (default 4 m, set per
-  block in Menu). Every N trees (default 10, Menu, 0 = off) the phone beeps + vibrates and shows five huge 1-5 buttons.
+- **Tree counting + 10-tree prompts:** trees = distance travelled along the row / tree spacing (default **3 m**, row spacing
+  **8 m**, set per block in Menu). Every N trees (default 10, Menu, 0 = off) the phone beeps + vibrates and shows five huge 1-5 nut-drop buttons.
   One tap saves a mark with `treeFrom`, `treeTo`, `row`, `estimate`. **SKIP** (or ignore it: it closes after 25 s). GPS never stops.
   **TREE +1** is the manual override.
 - **Skipped / missed segments** are saved with `interpolated: true`; their value is the inverse-distance-weighted
@@ -50,10 +55,13 @@ second opinion beside the on-phone filters, with tap correction, cost notice and
   Touching nuts are separated with a distance transform + non-maximum suppression; a centre-vs-ring contrast test rejects
   patches of self-similar leaf texture. Tap a circle to remove it, tap a nut to add one.
 
-  Yield **estimate**: nuts in photo / (% of canopy in photo) = nuts per tree; x trees/ha (10 000 / (row spacing x tree
-  spacing)) x nut-in-shell weight (default 7.5 g - calibrate by weighing 100 nuts from the block) = kg/ha and t/ha. Saved
-  as a mark with `photoCount`, `estNutsPerTree`, `estKgHa`, `photoFilter`, `photoPreset` and a rating from t/ha
-  (<0.5 = 1, 0.5-2 = 2, 2-3.5 = 3, 3.5-5 = 4, >=5 = 5).
+  **Ground sample** (not canopy %): nuts in the photo ÷ the framed area in m² (a 1 m² quadrat, the under-tree drop zone,
+  or a ground frame; default 1 m²) = **nuts/m²**. × 10 × NIS grams = **dropped kg/ha** (and t/ha NIS). ÷ trees/ha
+  (10 000 / (row spacing × tree spacing), default **8 m × 3 m**) = **kg/tree dropped**, and nuts/m² × the bay = nuts on
+  one tree's ground. NIS weight defaults to 7.5 g — weigh 100 nuts from the block. Saved as a mark with `photoCount`,
+  `nutsPerM2`, `estNutsPerTree`, `kgPerTree`, `estKgHa`, `dropTHa`, `areaM2`, `photoFilter`, `photoPreset` and a 1–5
+  drop rating from the measured t/ha (under 0.25 = 1 Minimal, 0.25–0.8 = 2 Light, 0.8–1.6 = 3 Moderate, 1.6–3 = 4 Heavy,
+  3 and over = 5 Severe). The default filter preset is **Ground nuts** (brown / husked nuts on soil, mulch or grass).
 
 - **AI count (v4) - a second opinion next to the on-phone filters.** The **AI count** button sends the photo to the
   AgronicaWorld vision endpoint (`AI_COUNT_URL`, server-side OpenAI model - **no API key ever lives in this app**) and
@@ -74,20 +82,29 @@ second opinion beside the on-phone filters, with tap correction, cost notice and
   re-render loop, no layout shift); the photo/tabs/count block is sticky so sliders and the result are visible together.
 
 - **Undo** last mark; **edit / delete** any mark (Summary list, or tap a dot on the map -> Edit).
-- **Yield map:** Esri World Imagery satellite tiles (vendored Leaflet), smooth IDW heat layer on a canvas + dots.
-  Views: *Rating* (red low -> amber -> green high), *Weight kg*, *Estimate*, *Count* (colour ramp with min/max legend).
+- **Drop map:** Esri World Imagery satellite tiles (vendored Leaflet), smooth IDW heat layer on a canvas + dots.
+  Views: *Rating* (green minimal → amber → red severe), *t/ha* (dropped NIS), *kg*, *Estimate*, *Count*. More drop is red.
   Follow me, Fit, and *Save area offline*; viewed tiles are cached by the service worker.
 - **Export** KML (per-placemark aabbggrr colours + full ExtendedData round-trip + GPS track) and CSV; Web Share API
   where available, otherwise a download. **Import / merge** KML or CSV from another person with de-duplication (by id,
   or same time/place/value).
 - **Summary:** counts per rating, average rating, estimates (+ interpolated), counts, total and average weight; per session or all.
-- About Agronica page, **Macca the Yield Marker Helper** (offline FAQ), discreet cycling ad strip (`ads.json`, no pop-ups).
+- **Nut drop in yield** (Summary, the line on the Mark screen, map popups, CSV): each 1–5 rating stands for an indicative
+  dropped t/ha NIS (0.10 / 0.50 / 1.20 / 2.20 / 4.00). A ground count replaces that with the measured t/ha. The block
+  average is the dropped yield. Set **block area (ha)** for total tonnes, and **expected yield (t/ha NIS)** for % yield loss
+  (`dropped ÷ expected`). Both are optional and stored per block.
+- About Agronica page, **Macca the Nut Drop Helper** (offline FAQ), discreet cycling ad strip (`ads.json`, no pop-ups).
 - Offline PWA: versioned cache, network-first app shell, auto-reload on update (deferred while GPS is running).
 
 ## CSV columns
 
 `time, lat, lon, accuracy_m, block, variety, row, tree, tree_from, tree_to, rating, rating_1to5, estimate, count,
-weight_kg, heading, interpolated, photo_count, est_nuts_per_tree, est_kg_ha, session, id`
+weight_kg, heading, interpolated, photo_count, est_nuts_per_tree, est_kg_ha, dropped_t_ha, nuts_per_m2, kg_per_tree,
+area_m2, yield_loss_pct, session, id, app`
+
+`app` is `macs-nut-drop-marker`. Filenames are `ndm_<block>_<stamp>.csv` / `.kml`. Rating labels are Minimal, Light,
+Moderate, Heavy, Severe (1–5). `est_kg_ha` is **dropped** kg/ha NIS from a ground count. `yield_loss_pct` is filled when
+the block's expected yield is set.
 
 ## AgronicaWorld upload payload
 
@@ -100,7 +117,7 @@ session per request, no nested `session` object:
 
 ```json
 {
-  "deviceId": "6f1c...-uuid", "appVersion": "v3", "sessionId": "s-lzx3k2", "submittedAt": "2026-11-04T00:30:00.000Z",
+  "deviceId": "6f1c...-uuid", "appVersion": "ndm-v1", "sessionId": "s-lzx3k2", "submittedAt": "2026-11-04T00:30:00.000Z",
   "farm": "optional", "block": "optional", "variety": "optional", "contact": { "name": "optional", "email": "optional" },
   "marks": [
     { "id": "y...", "t": "2026-11-04T00:12:03.000Z", "lat": -24.98, "lon": 152.38, "acc": 3.2, "row": "12",
@@ -113,7 +130,8 @@ session per request, no nested `session` object:
 ```
 
 - `sessionId` is sanitised to `[A-Za-z0-9._:-]`, max 64 chars (`s lzx3k2` -> `s-lzx3k2`). `appVersion` max 32.
-- `t` is ISO 8601 UTC. `rating` is an integer 1-5 (1 Nil, 2 Low, 3 Medium, 4 High, 5 Very high). A 10-tree estimate is
+- `appVersion` is `ndm-v1`, which is how a submission is tagged as nut-drop data without adding fields the ingest does not list.
+- `t` is ISO 8601 UTC. `rating` is an integer 1-5 (1 Minimal, 2 Light, 3 Moderate, 4 Heavy, 5 Severe). A 10-tree rating is
   itself 1-5, so `rating = estimate`; interpolated values are rounded to the nearest rating and `estimate` keeps the decimal.
 - Required: `id, t, lat, lon, rating`. Optional: `acc, row (string), binWeightKg, heading, treeFrom, treeTo, estimate,
   interpolated, photoCount, estNutsPerTree, estKgHa`, plus the session `track` (lat/lon/t, max 20 000 points; sent once
@@ -155,7 +173,7 @@ disables the button and leaves the rest of the app untouched).
 |---|---|
 | Headers | `X-Ingest-Key: <INGEST_KEY from config.js>`, `Origin: https://jonathanagronica.github.io` |
 | Body | `multipart/form-data`: `image` = JPEG/PNG/WebP, the capture downscaled on the phone to **1600 px long edge, quality 0.85** (<= 6 MB image, <= 8 MB body) |
-| Optional fields | `deviceId` (UUID), `sessionId`, `block`, `variety`, `row`, `treeFrom` + `treeTo` (together, `treeTo >= treeFrom`), `coverPct` (0-100), `rowSp`, `treeSp` (0.5-50 m), `nisG` |
+| Optional fields | `deviceId` (UUID), `sessionId`, `block`, `variety`, `row`, `treeFrom` + `treeTo` (together, `treeTo >= treeFrom`), `coverPct` (0-100, **not sent** by this app — that is a canopy fraction), `rowSp`, `treeSp` (0.5-50 m), `nisG`, plus `areaM2` (ground sample, m²), `mode` (`ground-nuts`) and `context` (`nut-drop`). Unknown extras are only sent when set; blank optionals are omitted. |
 | Response | `{ ok, count, confidence, detections: [{x,y,r}] (0..1; r is a fraction of width, omitted above 500 nuts), nutsPerTree (null without tree numbers), kgHa (null unless coverPct + rowSp + treeSp), model, note }` |
 | Errors | 400 names the bad field, 413 too big, 415 wrong content type, 429 + `Retry-After`, 502 OpenAI failure, 503 no key |
 | Limits | 30 calls / device / hour, 60 / IP / hour |
@@ -166,7 +184,7 @@ disables the button and leaves the rest of the app untouched).
 - shows a one-off plain-language line before the first call - *"About 3c per photo, charged to Agronica's OpenAI
   account"* - with **don't show again** (remembered on the phone), and asks for a second tap the first time;
 - keeps a **running counter of AI counts from this phone** and the running cents, under the button and in storage
-  (`myl-ai-stats-v1`), so nobody is surprised by spend.
+  (`ndm-ai-stats-v1`), so nobody is surprised by spend. The cost notice flag is `ndm-ai-notice-v1`.
 
 **Behaviour, including when things go wrong:**
 
@@ -183,8 +201,9 @@ disables the button and leaves the rest of the app untouched).
 mark also records `photoCountSrc` (`phone` | `ai`), `aiCount` (raw model count), `aiPhotoCount` (corrected), and, when
 available, `aiKgHa`, `aiNutsPerTree`, `aiConfidence`, `aiModel` and `phoneCount`. Those AI fields are optional and
 additive: uploads from v3 marks are unchanged. Estimate on the card: the AI card shows the server's own
-`nutsPerTree`/`kgHa`; the yield panel below recomputes from the count you selected with your block's cover %, spacings
-and NIS weight, so a tap correction moves the saved kg/ha immediately.
+`nutsPerTree`/`kgHa` when the server sends them (it will not, unless `coverPct` was posted). The nut-drop panel below
+recomputes from the count you selected with the ground sample area, the 8 m × 3 m spacing and the NIS weight, so a tap
+correction moves the saved kg/ha immediately.
 
 `aicount.js` holds the downscale, the POST, the error wording, and the spend bookkeeping; `photo.js` owns the UI state
 (overlay, side-by-side selector, save). Tests stub the endpoint - `tests/ai.test.js` never touches the real one.
@@ -199,7 +218,7 @@ TEST) - no real farm data was touched.
 
 ## Files
 
-`index.html`, `style.css` (shared Agronica style) + `yield.css`, `yield.js` (ratings, colours, KML/CSV, merge, interpolation, summary),
+`index.html`, `style.css` (shared Agronica style) + `yield.css`, `yield.js` (nut-drop ratings, colours, KML/CSV, merge, interpolation, summary, dropped t/ha),
 `ymap.js` (Leaflet map + IDW heat layer), `app.js` (session, GPS, rows/trees, prompts, pad, export/import), `photocount.js`
 (the nine-filter detector, Otsu, FRST circle finder and yield maths - pure, no canvas, so Node tests run it directly),
 `photo.js` (Photo tab: decode/EXIF, preview + full passes, mask painting, taps, presets, camera lifecycle, AI overlay),
@@ -267,7 +286,7 @@ What the synthetic suite asserts (and the numbers above confirm):
   faces and overlapping husks all look like nuts to a per-pixel colour test. `Dense canopy` (Otsu + best-40) is the
   most conservative and is what we would reach for on a hard scene, at the cost of missing real nuts. Calibrate each
   block against a few counted clusters, and treat every saved kg/ha as **indicative only** - it is scaled up by the
-  canopy % and the NIS weight, so a 2x count error is a 2x yield error.
+  sample area and the NIS weight, so a 2× count error is a 2× drop error. Treat every saved t/ha as indicative.
 
 **Performance (headless Chrome, 6x CPU throttle):** a 480 px preview pass takes ~150-270 ms per filter, and slider
 input is coalesced to one pass per animation frame with the last result winning; a 1280 px full pass takes ~1.1-2.0 s

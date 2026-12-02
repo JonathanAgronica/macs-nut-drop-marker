@@ -16,11 +16,11 @@ const marks = [
   { id: 'd', ts: 1730000006000, lat: -24.9003, lon: 152.3, count: 120, kg: 412.5, row: '4', block: 'B7, "north"', session: 's1', variety: 'A16' },
   { id: 'e', ts: 1730000008000, lat: -24.9004, lon: 152.3, rating: 'vhigh', photoCount: 37, estNutsPerTree: 370, estKgHa: 868, row: '4', ...base }
 ];
-t('colour ramp red -> amber -> green', () => { assert.equal(Y.ramp(0), '#e53935'); assert.equal(Y.ramp(0.5), '#ffb400'); assert.equal(Y.ramp(1), '#1e9e48'); assert.equal(Y.kmlColour('#e53935'), 'ff3539e5'); });
+t('colour ramp green (little drop) -> amber -> red (severe)', () => { assert.equal(Y.ramp(0), '#1e9e48'); assert.equal(Y.ramp(0.5), '#ffb400'); assert.equal(Y.ramp(1), '#e53935'); assert.equal(Y.kmlColour('#e53935'), 'ff3539e5'); });
 t('interpolation fills skipped segment from neighbours', () => { Y.fillInterpolated(marks); assert.ok(marks[2].rating, 'filled'); assert.ok(marks[2].estimate > 2 && marks[2].estimate < 5); });
 t('KML round-trip keeps every field + aabbggrr colours', () => {
   const kml = Y.buildKml({ marks, track: [{ lat: -24.9, lon: 152.3 }, { lat: -24.901, lon: 152.3 }] });
-  assert.ok(kml.includes('<color>ff3539e5</color>'), 'low = red'); assert.ok(kml.includes('<LineString>'));
+  assert.ok(kml.includes('<color>ff3539e5</color>'), 'severe/heavy red is in the KML'); assert.ok(kml.includes('macs-nut-drop-marker')); assert.ok(kml.includes('<LineString>'));
   const back = Y.parseKml(kml, DOMParser).marks;
   assert.equal(back.length, marks.length);
   back.forEach((m, i) => { const o = marks[i]; ['id', 'ts', 'rating', 'row', 'block', 'variety', 'session'].forEach(f => assert.equal(String(m[f] ?? ''), String(o[f] ?? ''), f));
@@ -64,7 +64,7 @@ t('upload session payload is FLAT (no nested session object)', () => {
   const U = global.Upload;
   const s = U.sessionPayload({ id: 's1', block: 'B7', variety: 'A16' }, { farm: 'F' });
   assert.match(s.deviceId, /^[0-9a-f-]{36}$/); assert.equal(s.sessionId, 's1'); assert.ok(s.submittedAt); assert.equal(s.farm, 'F'); assert.equal(s.block, 'B7'); assert.equal(s.variety, 'A16');
-  assert.equal(s.appVersion, 'v4');
+  assert.equal(s.appVersion, 'ndm-v1');
   assert.ok(!('session' in s), 'no nested object');
   const body = U.submitPayload({ id: 's1', block: 'B7' }, [U.markPayload(marks[1])], { farm: 'F' });
   ['deviceId', 'appVersion', 'sessionId', 'submittedAt', 'farm', 'block', 'marks'].forEach(k => assert.ok(k in body, 'top-level ' + k));
@@ -93,9 +93,19 @@ t('upload batching respects 1 MB and 5000 marks', () => {
   assert.ok(U.chunks(base, [mk(1)], huge).every(b => !b.track), 'oversize track dropped, marks still sent');
   assert.equal(U.trackPayload(Array.from({ length: 30000 }, (_, i) => ({ lat: -24.9, lon: 152.3, ts: 1730000000000 }))).length, 20000, 'track capped at 20000');
 });
-t('photo yield maths + t/ha rating bands', () => {
-  const e = PC.yieldEstimate(50, { coverPct: 10, rowSp: 8, treeSp: 4, nisG: 7.5 }); assert.equal(e.nutsPerTree, 500); assert.equal(e.treesHa, 313); assert.equal(e.kgHa, 1172);
-  assert.equal(PC.ratingFromTHa(0.2), 1); assert.equal(PC.ratingFromTHa(3), 3); assert.equal(PC.ratingFromTHa(6), 5);
+t('ground sample maths + nut-drop t/ha bands', () => {
+  const e = PC.dropEstimate(50, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: 7.5 });
+  assert.equal(e.nutsPerM2, 50); assert.equal(e.nutsPerTree, 1200); assert.equal(e.treesHa, 417); assert.equal(e.kgHa, 3750); assert.equal(e.tHa, 3.8); assert.equal(e.kgPerTree, 9);
+  assert.equal(PC.yieldEstimate(50, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: 7.5 }).kgHa, 3750);
+  assert.equal(PC.ratingFromTHa(0.1), 1); assert.equal(PC.ratingFromTHa(0.25), 2); assert.equal(PC.ratingFromTHa(0.8), 3); assert.equal(PC.ratingFromTHa(1.6), 4); assert.equal(PC.ratingFromTHa(3.8), 5);
+  assert.equal(Y.ratingFromTHa(1.2), PC.ratingFromTHa(1.2));
+  assert.equal(Y.thaFromRating(1), 0.1); assert.equal(Y.thaFromRating(3), 1.2); assert.equal(Y.thaFromRating(5), 4);
+  assert.equal(Y.rating('nil').label, 'Minimal'); assert.equal(Y.rating('vhigh').label, 'Severe');
+  assert.equal(Y.rating('nil').color, '#1e9e48'); assert.equal(Y.rating('vhigh').color, '#8e1b1b');
+  const ds = Y.dropSummary([
+    { rating: 'nil' }, { rating: 'vhigh', estKgHa: 4000 }, { interpolated: true, rating: 'high' }
+  ], { areaHa: 2, expectedTHa: 3.5 });
+  assert.equal(ds.n, 2); assert.equal(ds.tHa, 2.05); assert.equal(ds.tonnes, 4.1); assert.equal(ds.lossPct, 58.6);
 });
 t('photo detector finds synthetic nuts with the original three filters', () => {
   const w = 240, h = 180, px = new Uint8ClampedArray(w * h * 4);
@@ -257,10 +267,10 @@ t('v4: AI request carries the documented multipart fields and nothing else', () 
   const seen = {};
   global.FormData = function () { this.append = (k, v) => { (seen[k] = seen[k] || []).push(v); }; };
   const fd = AI.form({ size: 10 }, { deviceId: 'd1', sessionId: 's1', block: 'B7', variety: 'A16', row: '4', treeFrom: 7, treeTo: 7,
-    coverPct: 10, rowSp: 8, treeSp: 4, nisG: 7.5, tree: '9', preset: 'x' });
+    areaM2: 1, mode: 'ground-nuts', context: 'nut-drop', rowSp: 8, treeSp: 3, nisG: 7.5, tree: '9', preset: 'x', coverPct: 10 });
   assert.ok(fd);
-  assert.deepEqual(Object.keys(seen).sort(), ['block', 'coverPct', 'deviceId', 'image', 'nisG', 'row', 'rowSp', 'sessionId', 'treeFrom', 'treeTo', 'treeSp', 'variety'].sort());
-  assert.equal(seen.treeFrom[0], '7'); assert.equal(seen.coverPct[0], '10');
+  assert.deepEqual(Object.keys(seen).sort(), ['areaM2', 'block', 'context', 'coverPct', 'deviceId', 'image', 'mode', 'nisG', 'row', 'rowSp', 'sessionId', 'treeFrom', 'treeTo', 'treeSp', 'variety'].sort());
+  assert.equal(seen.treeFrom[0], '7'); assert.equal(seen.coverPct[0], '10'); assert.equal(seen.mode[0], 'ground-nuts'); assert.equal(seen.areaM2[0], '1'); assert.equal(seen.context[0], 'nut-drop');
   // blank optional fields are left out entirely, so the server's range checks never see an empty string
   const seen2 = {}; global.FormData = function () { this.append = (k, v) => { seen2[k] = v; }; };
   AI.form({ size: 1 }, { deviceId: 'd1', block: '', variety: null, row: '', treeFrom: NaN, coverPct: 0 });

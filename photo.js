@@ -1,5 +1,5 @@
-/* Photo Count screen: capture / choose a photo (or live camera), tune the nut filters with a live mask preview,
-   tap to add / remove, yield estimate, save as a mark.
+/* Ground nut count: capture / choose a photo of fallen nuts (or live camera), tune the filters, tap to correct,
+   convert the count into nuts/m², dropped kg/ha and kg/tree, and save as a nut-drop mark.
    "AI count" sends a downscaled JPEG to YM_CONFIG.AI_COUNT_URL (AgronicaWorld, off while blank) for a second
    opinion, draws the returned detections on top, and lets the user correct them by tapping. Both counts are shown
    side by side and the selected one (on-phone or AI, corrected) is what the saved mark and the upload carry.
@@ -13,14 +13,14 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); }, PC = window.PhotoCount, Y = window.YM, App = window.App;
-  var SKEY = 'myl-photo-settings-v2', PKEY = 'myl-photo-presets-v1', MAXW = 1280, PREVIEW = 480;
+  var SKEY = 'ndm-photo-settings-v1', PKEY = 'ndm-photo-presets-v1', MAXW = 1280, PREVIEW = 480;
   var WORK = 1280;   // long edge of the working copy (detection + saved mark maths)
   var FILTER_LABEL = { green: 'Green husk', brown: 'Brown nut', shape: 'Shape / blob', satval: 'Saturation + value', hueband: 'Hue band',
     lab: 'LAB a/b', exg: 'ExG vs blue', otsu: 'Otsu auto', edge: 'Edge / circle' };
   var FILTER_NOTE = {
-    green: 'Yellow-green husk: hue band, saturation, brightness and excess-green (2g-r-b) together. Best on green set nuts in good light.',
-    brown: 'Mature / fallen nuts and brown shells: orange-brown hue, moderate saturation, neither black nor blown out.',
-    shape: 'Bright round blobs on a darker canopy (top-hat: brightness minus a wide local mean). Ignores colour.',
+    green: 'Yellow-green husk still on the tree. Not the usual choice for nuts already on the ground.',
+    brown: 'Fallen macadamia nuts on soil, mulch or grass: orange-brown husk or shell, moderate saturation, neither black nor blown out. The default for ground counts.',
+    shape: 'Round blobs that stand out from the orchard floor (top-hat: brightness minus a wide local mean). Ignores colour, so it still sees pale kernels on dark mulch.',
     satval: 'Bright waxy husk vs matte leaf: needs BOTH high saturation and high brightness, so dusty leaves and dark shade drop out.',
     hueband: 'Your own hue window (Hue min / Hue max sliders) - the one to reach for when a block has a colour cast.',
     lab: 'CIE LAB separation: high b* (yellow) and high L* (light) pick the husk, with a* keeping green leaf and brown nut apart.',
@@ -29,9 +29,11 @@
     edge: 'Edge / circle: bright top-hat plus radial symmetry (FRST) so partly hidden nuts that only show an arc still count.'
   };
   var PRESETS0 = [
+    { name: 'Ground nuts', o: { filter: 'brown', thr: 22, minR: 8, maxR: 70, round: 28, smooth: 28, topN: 0, sat: 18, bri: 16 } },
+    { name: 'Brown on mulch', o: { filter: 'brown', thr: 32, minR: 10, maxR: 60, round: 40, smooth: 35, topN: 0, sat: 24, bri: 18 } },
+    { name: 'Brown fallen', o: { filter: 'brown', thr: 25, minR: 10, maxR: 70, round: 30, smooth: 30, topN: 0 } },
     { name: 'Green husk sunny', o: { filter: 'hueband', thr: 48, hMin: 46, hMax: 104, sat: 24, bri: 26, minR: 14, maxR: 80, round: 45, smooth: 25, topN: 0 } },
     { name: 'Green husk overcast', o: { filter: 'satval', thr: 35, sat: 30, bri: 22, minR: 12, maxR: 80, round: 35, smooth: 40, topN: 0 } },
-    { name: 'Brown fallen', o: { filter: 'brown', thr: 25, minR: 10, maxR: 70, round: 30, smooth: 30, topN: 0 } },
     { name: 'Dense canopy', o: { filter: 'otsu', thr: 55, minR: 10, maxR: 46, round: 60, smooth: 35, topN: 40 } }
   ];
 
@@ -51,13 +53,13 @@
   };
   var o = load();
   function defaults() {
-    return { filter: 'green', enhance: false, thr: 50, minR: 14, maxR: 80, round: 45, smooth: 30, topN: 0,
-      hMin: 48, hMax: 96, sat: 22, bri: 25, coverPct: 10, nisG: 7.5, rowSp: 8, view: 'highlight', preset: '' };
+    return { filter: 'brown', enhance: false, thr: 22, minR: 8, maxR: 70, round: 28, smooth: 28, topN: 0,
+      hMin: 10, hMax: 50, sat: 18, bri: 16, areaM2: 1, nisG: 7.5, rowSp: 8, view: 'highlight', preset: 'Ground nuts' };
   }
   function load() {
     var a = {}; try { a = JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) {}
     var d = defaults(); for (var k in d) if (a[k] == null) a[k] = d[k];
-    if (PC && PC.FILTERS.indexOf(a.filter) < 0) a.filter = 'green';
+    if (PC && PC.FILTERS.indexOf(a.filter) < 0) a.filter = 'brown';
     return a;
   }
   function saveSet() { try { localStorage.setItem(SKEY, JSON.stringify(o)); } catch (e) {} }
@@ -163,7 +165,8 @@
     return { deviceId: window.Upload && window.Upload.deviceId ? window.Upload.deviceId() : null,
       sessionId: (s.cur || 'manual'), block: t.block || s.block || '', variety: t.variety || s.variety || '',
       row: t.row != null ? String(t.row) : String(s.row || ''), treeFrom: tf > 0 ? tf : null, treeTo: tf > 0 ? tf : null,
-      coverPct: +o.coverPct, rowSp: +o.rowSp, treeSp: treeSp(), nisG: +o.nisG };
+      rowSp: +o.rowSp, treeSp: treeSp(), nisG: +o.nisG, areaM2: +o.areaM2 > 0 ? +o.areaM2 : 1,
+      mode: 'ground-nuts', context: 'nut-drop' };
   }
   function renderSrc() {
     var bar = $('phSrc'); if (!bar) return;
@@ -430,12 +433,18 @@
   var calcCache = '';
   function calc() {
     var n = activeCount();
-    var e = PC.yieldEstimate(n, { coverPct: o.coverPct, rowSp: o.rowSp, treeSp: treeSp(), nisG: o.nisG }), r = PC.ratingFromTHa(e.tHa), rt = Y.RATINGS[r - 1];
+    var e = PC.dropEstimate(n, { areaM2: o.areaM2, rowSp: o.rowSp, treeSp: treeSp(), nisG: o.nisG }), r = PC.ratingFromTHa(e.tHa), rt = Y.RATINGS[r - 1];
     var src = srcIsAi() ? 'AI count' : 'on-phone count';
+    var exp = App.expectedTHa ? App.expectedTHa() : null;
+    var loss = exp ? Math.round(e.tHa / exp * 1000) / 10 : null;
     var html = '<div class="sr"><span>Count used (' + src + ')</span><b>' + n + '</b></div>' +
-      '<div class="sr"><span>Nuts per tree</span><b>' + e.nutsPerTree + '</b></div><div class="sr"><span>Trees per ha</span><b>' + e.treesHa + '</b></div>' +
-      '<div class="sr big"><span>Estimated yield</span><b>' + e.kgHa.toLocaleString() + ' kg/ha · ' + e.tHa + ' t/ha NIS</b></div>' +
-      '<div class="sr"><span>Rating</span><b><i class="dot" style="background:' + rt.color + '"></i>' + r + ' ' + rt.label + '</b></div>';
+      '<div class="sr"><span>Nuts / m²</span><b>' + e.nutsPerM2 + '</b></div>' +
+      '<div class="sr"><span>kg / tree dropped</span><b>' + e.kgPerTree + ' kg</b></div>' +
+      '<div class="sr"><span>Nuts on one tree\'s ground</span><b>' + e.nutsPerTree + '</b></div>' +
+      '<div class="sr"><span>Trees / ha (' + e.rowSp + ' × ' + e.treeSp + ' m)</span><b>' + e.treesHa + '</b></div>' +
+      '<div class="sr big"><span>Dropped yield</span><b>' + e.kgHa.toLocaleString() + ' kg/ha · ' + e.tHa + ' t/ha NIS</b></div>' +
+      (loss != null ? '<div class="sr"><span>Yield loss</span><b>' + loss + '% of ' + exp + ' t/ha</b></div>' : '') +
+      '<div class="sr"><span>Drop rating</span><b><i class="dot" style="background:' + rt.color + '"></i>' + r + ' ' + rt.label + '</b></div>';
     if (html !== calcCache) { calcCache = html; $('phOut').innerHTML = html; }   // no DOM churn (and no flicker) when nothing changed
     return { e: e, r: r };
   }
@@ -570,7 +579,10 @@
     if (st.saving) return;
     st.saving = true;
     var res = calc(), t = st.tag || {}, s = App.state(), usingAi = srcIsAi();
+    var exp = App.expectedTHa ? App.expectedTHa() : null;
     var f = { rating: Y.RATINGS[res.r - 1].id, photoCount: activeCount(), estNutsPerTree: res.e.nutsPerTree, estKgHa: res.e.kgHa,
+      dropTHa: res.e.tHa, nutsPerM2: res.e.nutsPerM2, kgPerTree: res.e.kgPerTree, areaM2: res.e.areaM2,
+      yieldLossPct: exp ? Math.round(res.e.tHa / exp * 1000) / 10 : null,
       row: t.row || String(s.row), tree: t.tree || '', photoFilter: o.filter, photoPreset: o.preset || '' };
     // which count the mark holds, plus what the AI said (so a block can be recalibrated against both later)
     f.photoCountSrc = usingAi ? 'ai' : 'phone';
@@ -583,7 +595,7 @@
     }
     var m = App.addMark(f, { pos: t.pos || App.lastPos() });
     st.saving = false;
-    if (m) { App.toast('Saved ' + (usingAi ? 'AI' : 'on-phone') + ' photo estimate: ' + activeCount() + ' nuts, ' + res.e.tHa + ' t/ha (' + Y.RATINGS[res.r - 1].label + ')', 4200); App.beep(900, 90); App.vib(40); }
+    if (m) { App.toast('Saved ' + (usingAi ? 'AI' : 'on-phone') + ' ground count: ' + activeCount() + ' nuts, ' + res.e.tHa + ' t/ha dropped (' + Y.RATINGS[res.r - 1].label + ')', 4200); App.beep(900, 90); App.vib(40); }
     else App.toast('No GPS fix - start GPS on the Mark tab, then save');
   }
 
@@ -604,7 +616,10 @@
     var hueOn = o.filter === 'green' || o.filter === 'hueband';
     $('phHueMin').disabled = $('phHueMax').disabled = !hueOn;
     $('phHueMin').closest('.field').style.opacity = $('phHueMax').closest('.field').style.opacity = hueOn ? 1 : 0.45;
-    $('phCover').value = o.coverPct; $('phNis').value = o.nisG; $('phRowSp').value = o.rowSp; if (!$('phTreeSp').dataset.touched) $('phTreeSp').value = App.spacing();
+    if ($('phArea')) $('phArea').value = o.areaM2; $('phNis').value = o.nisG;
+    if (!$('phRowSp').dataset.touched) { o.rowSp = App.rowSpacing ? App.rowSpacing() : o.rowSp; }
+    $('phRowSp').value = o.rowSp; if (!$('phTreeSp').dataset.touched) $('phTreeSp').value = App.spacing();
+    if ($('phExpected') && App.expectedTHa) { var ex = App.expectedTHa(); $('phExpected').value = ex || ''; }
     syncAi(true);
     fillPresetSelect();
   }
@@ -636,8 +651,9 @@
     };
     $(s[0]).onchange = function () { if (st.px) { clearTimeout(idleTimer); analyse(true); } };
   });
-  [['phCover', 'coverPct'], ['phNis', 'nisG'], ['phRowSp', 'rowSp']].forEach(function (s) { $(s[0]).oninput = function () { if (+this.value > 0) { o[s[1]] = +this.value; saveSet(); calc(); } }; });
+  [['phArea', 'areaM2'], ['phNis', 'nisG'], ['phRowSp', 'rowSp']].forEach(function (s) { $(s[0]).oninput = function () { if (+this.value > 0) { o[s[1]] = +this.value; if (s[1] === 'rowSp') this.dataset.touched = 1; saveSet(); calc(); } }; });
   $('phTreeSp').oninput = function () { this.dataset.touched = 1; calc(); };
+  if ($('phExpected')) $('phExpected').oninput = function () { if (App.setExpected) App.setExpected(this.value === '' ? 0 : +this.value); calc(); };
   $('phPreset').onchange = function () { if (this.value) applyPreset(this.value); else { o.preset = ''; saveSet(); } };
   $('phPresetSave').onclick = function () {
     var row = $('phPresetNameRow'); row.hidden = false; var i = $('phPresetName');

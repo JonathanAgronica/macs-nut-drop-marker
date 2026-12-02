@@ -14,10 +14,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await page.setOfflineMode(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await sleep(1500);
-  assert.match(await page.title(), /Mac's Yield Marker/);
-  assert.equal(await page.$eval('#rateBtns .rate span', e => e.textContent), 'VERY HIGH');
+  assert.match(await page.title(), /Mac's Nut Drop Marker/);
+  assert.equal(await page.$eval('#rateBtns .rate span', e => e.textContent), 'SEVERE');
   // every precached asset is in the version cache
-  const c = await page.evaluate(async () => { const k = (await caches.keys()).find(x => x.startsWith('macs-yield-marker')); const ca = await caches.open(k); return (await ca.keys()).map(q => new URL(q.url).pathname); });
+  const c = await page.evaluate(async () => { const k = (await caches.keys()).find(x => x.startsWith('macs-nut-drop-marker')); const ca = await caches.open(k); return (await ca.keys()).map(q => new URL(q.url).pathname); });
   ['/style.css', '/yield.css', '/app.js', '/yield.js', '/ymap.js', '/upload.js', '/photocount.js', '/photo.js', '/vendor/leaflet/leaflet.js', '/img/helper.png', '/icons/icon-512.png'].forEach(f => assert.ok(c.includes(f), 'cached ' + f));
   console.log(`ok - offline: SW controls the page, app shell + ${c.length} precached assets load from cache with the network off`);
   await b.close();
