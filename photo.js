@@ -5,16 +5,18 @@
    side by side and the selected one (on-phone or AI, corrected) is what the saved mark and the upload carry.
 
    Performance model (this is what keeps slider drags smooth on a phone):
-     - the photo is decoded once, EXIF-corrected, then kept as a downscaled working copy (<= 1280 px long edge);
+     - the photo is decoded once, EXIF-corrected, then kept as a downscaled working copy (<= 2000 px long edge);
      - a detection pass runs on a *preview* copy (<= 480 px long edge) while a slider moves, coalesced to one
        pass per animation frame, and only the latest request may write its result (generation counter);
      - when the user lets go, one full-resolution pass replaces the preview; taps are ignored while a pass is running
-       so a tap can never land twice or race a detection. */
+       so a tap can never land twice or race a detection.
+     The default count is the two-class ground detector (fresh green husk / old bleached shell). The filter bench
+     is still there for a manual pass. Switching Fresh / Old / Both only changes which circles are drawn. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); }, PC = window.PhotoCount, Y = window.YM, App = window.App;
-  var SKEY = 'ndm-photo-settings-v1', PKEY = 'ndm-photo-presets-v1', MAXW = 1280, PREVIEW = 480;
-  var WORK = 1280;   // long edge of the working copy (detection + saved mark maths)
+  var SKEY = 'ndm-photo-settings-v1', PKEY = 'ndm-photo-presets-v1', PREVIEW = 480;
+  var WORK = (PC && PC.WORK) || 2000;   // long edge of the working copy (detection + saved mark maths)
   var FILTER_LABEL = { green: 'Green husk', brown: 'Brown nut', shape: 'Shape / blob', satval: 'Saturation + value', hueband: 'Hue band',
     lab: 'LAB a/b', exg: 'ExG vs blue', otsu: 'Otsu auto', edge: 'Edge / circle' };
   var FILTER_NOTE = {
@@ -38,7 +40,7 @@
   ];
 
   var st = {
-    W: 0, H: 0, px: null,          // working copy (<= 1280 px long edge), RGBA
+    W: 0, H: 0, px: null,          // working copy (<= 2000 px long edge), RGBA
     pw: 0, ph: 0, ppx: null,       // preview copy (<= 480 px long edge), RGBA
     auto: [], added: [], removed: {},
     view: 'highlight', swipe: 50, busy: 0,
@@ -49,12 +51,16 @@
     stream: null, live: false, tag: null, saving: false, editingName: false,
     // AI second opinion (aicount.js does the downscale + POST): dets are in working-copy pixels like st.auto
     ai: null, aiDets: [], aiRemoved: {}, aiAdded: [], aiSeq: 0, aiBusy: false, aiNote: '', aiWarned: false, costDismissed: false,
-    saveSrc: 'phone'           // which count the mark saves: 'phone' | 'ai'
+    saveSrc: 'phone',          // which count the mark saves: 'phone' | 'ai'
+    mode: 'ground',            // 'ground' two-class detector, or 'bench' for the manual filter
+    klass: 'fresh',            // which class the count, the circles and a tap-to-add use: fresh | old | both
+    passes: 0                  // how many detection passes have run (the class toggle must not bump this)
   };
   var o = load();
+  st.klass = (o.klass === 'old' || o.klass === 'both') ? o.klass : 'fresh';
   function defaults() {
     return { filter: 'brown', enhance: false, thr: 22, minR: 8, maxR: 70, round: 28, smooth: 28, topN: 0,
-      hMin: 10, hMax: 50, sat: 18, bri: 16, areaM2: 1, nisG: 7.5, rowSp: 8, view: 'highlight', preset: 'Ground nuts' };
+      hMin: 10, hMax: 50, sat: 18, bri: 16, areaM2: 1, nisG: 7.5, rowSp: 8, view: 'highlight', preset: 'Ground nuts', klass: 'fresh' };
   }
   function load() {
     var a = {}; try { a = JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) {}
@@ -277,9 +283,42 @@
   // Every pass is synchronous inside one animation frame, so a tap can never land "during" a detection;
   // what can go stale is a *scheduled* pass (pending) or a result from an older settings generation (runGen).
   var rafId = 0, pending = null, idleTimer = 0;
+  function passKlass(n) {
+    if (st.mode !== 'ground') return true;
+    var k = n && n.kind === 'old' ? 'old' : 'fresh';
+    if (st.klass === 'both') return true;
+    return k === st.klass;
+  }
+  function nuts() { return st.auto.filter(function (n, i) { return !st.removed[i] && passKlass(n); }).concat(st.added.filter(passKlass)); }
+  function tally() {
+    var f = 0, o = 0;
+    st.auto.forEach(function (n, i) { if (st.removed[i]) return; if (n.kind === 'old') o++; else f++; });
+    st.added.forEach(function (n) { if (n.kind === 'old') o++; else f++; });
+    return { f: f, o: o };
+  }
+  function nutCol(n, manual) {
+    if (n && n.kind === 'old') return '#3ec6ff';
+    if (n && n.kind === 'fresh') return '#b6ff00';
+    return manual ? '#00e5ff' : '#22ff88';
+  }
   function analyse(full) {
     if (!st.px) return;
     var gen = ++st.runGen;
+    st.passes++;
+    if (st.mode === 'ground' && PC.detectGround) {
+      var useFull = !!full || !st.ppx;
+      var src = useFull ? st.px : st.ppx, w = useFull ? st.W : st.pw, h = useFull ? st.H : st.ph;
+      var scale = Math.max(w, h) / Math.max(1, Math.max(st.W, st.H));
+      var res = PC.detectGround(src, w, h, { thr: o.thr, round: o.round, minR: o.minR, maxR: o.maxR, topN: o.topN, scale: useFull ? 1 : scale });
+      if (gen !== st.runGen) return;
+      var kx = st.W / w, ky = st.H / h;
+      st.auto = res.nuts.map(function (n) { return { x: n.x * kx, y: n.y * ky, r: Math.max(2, n.r * ((kx + ky) / 2)), fill: n.fill, score: n.score, kind: n.kind }; });
+      st.mask = res.mask; st.maskW = w; st.maskH = h; st.maskVersion = (st.maskVersion || 0) + 1; st.preview = !useFull;
+      st.removed = {};
+      draw();
+      if (!useFull) scheduleFull();
+      return;
+    }
     if (!full && st.ppx) {
       // fast preview pass on the 480 px copy while a slider is moving: decimated scoring, ~4x cheaper, same count
       // to within a nut or two - the point is to show what the filter grabs as the slider moves, not to be exact
@@ -324,8 +363,6 @@
   }
   function showBusy(on) { st.busy = !!on; var b = $('phBusy'); if (b) b.classList.toggle('hidden', !on); }
 
-  function nuts() { return st.auto.filter(function (n, i) { return !st.removed[i]; }).concat(st.added); }
-
   // ---------- painting ----------
   function circ(ctx, n, col, lw, fill) {
     ctx.beginPath(); ctx.arc(n.x, n.y, Math.max(3, n.r), 0, Math.PI * 2);
@@ -345,20 +382,26 @@
     var m = st.mask, mw = st.maskW, mh = st.maskH;
     // rebuild the tinted bitmap only when the mask actually changed (painting happens on every draw, including
     // tap feedback, and re-tinting a megapixel mask each time is pure waste on a phone)
-    var key = mw + 'x' + mh + ':' + (st.maskVersion || 0);
+    var key = mw + 'x' + mh + ':' + (st.maskVersion || 0) + ':' + st.mode + ':' + st.klass;
     if (key !== maskKey) {
       maskKey = key;
       if (maskCanvas.width !== mw || maskCanvas.height !== mh) { maskCanvas.width = mw; maskCanvas.height = mh; }
-      var im = maskCtx.createImageData(mw, mh), d = im.data;
-      for (var i = 0, n = m.length; i < n; i++) if (m[i]) { d[i * 4] = 255; d[i * 4 + 1] = 45; d[i * 4 + 2] = 190; d[i * 4 + 3] = 130; }
+      var im = maskCtx.createImageData(mw, mh), d = im.data, ground = st.mode === 'ground';
+      var showF = st.klass !== 'old', showO = st.klass !== 'fresh';
+      for (var i = 0, n = m.length; i < n; i++) if (m[i]) {
+        var v = m[i], p = i * 4;
+        if (ground && (v === 1 || v === 3) && showF) { d[p] = 182; d[p + 1] = 255; d[p + 2] = 0; d[p + 3] = 120; }
+        else if (ground && (v === 2 || v === 3) && showO) { d[p] = 40; d[p + 1] = 210; d[p + 2] = 255; d[p + 3] = 130; }
+        else if (!ground) { d[p] = 255; d[p + 1] = 45; d[p + 2] = 190; d[p + 3] = 130; }
+      }
       maskCtx.putImageData(im, 0, 0);
     }
     ctx.save(); ctx.imageSmoothingEnabled = true; ctx.drawImage(maskCanvas, 0, 0, w, h); ctx.restore();
   }
   function drawMarkup(ctx, lw, sx, sy) {
     sx = sx || 1; sy = sy || 1;
-    st.auto.forEach(function (n, i) { if (st.removed[i]) return; circ(ctx, { x: n.x * sx, y: n.y * sy, r: n.r * sx }, '#22ff88', lw); });
-    st.added.forEach(function (n) { circ(ctx, { x: n.x * sx, y: n.y * sy, r: n.r * sx }, '#00e5ff', lw); });
+    st.auto.forEach(function (n, i) { if (st.removed[i] || !passKlass(n)) return; circ(ctx, { x: n.x * sx, y: n.y * sy, r: n.r * sx }, nutCol(n, false), lw); });
+    st.added.forEach(function (n) { if (!passKlass(n)) return; circ(ctx, { x: n.x * sx, y: n.y * sy, r: n.r * sx }, nutCol(n, true), lw); });
     // AI detections in violet (dashed = the model's, solid = yours), so the two opinions never look like one list
     if (aiReady()) {
       var dim = !srcIsAi() && aiNuts().length > 0;
@@ -419,11 +462,17 @@
     }
     // big number = the count that will be saved; the photo badge (left) = on-phone, the AI badge (right) = AI
     $('phN').textContent = N;
-    var lbl = $('phNLbl'); if (lbl) { lbl.textContent = srcIsAi() ? 'nuts · AI' : (aiReady() ? 'nuts · on-phone' : 'nuts'); lbl.classList.toggle('ai', srcIsAi()); }
+    var groundLbl = st.klass === 'old' ? 'old shells' : (st.klass === 'both' ? 'nuts' : 'fresh');
+    var lbl = $('phNLbl'); if (lbl) { lbl.textContent = srcIsAi() ? 'nuts · AI' : (st.mode === 'ground' && !aiReady() ? groundLbl : (aiReady() ? 'nuts · on-phone' : 'nuts')); lbl.classList.toggle('ai', srcIsAi()); }
     $('phNBadge').textContent = nuts().length;
-    var bl = $('phBadgeLbl'); if (bl) bl.textContent = aiReady() ? 'on-phone' : 'nuts';
-    $('phNsub').textContent = '(' + (st.preview ? 'fast preview' : 'auto') + ' ' + st.auto.length + (st.added.length ? ', +' + st.added.length : '') +
-      (Object.keys(st.removed).length ? ', −' + Object.keys(st.removed).length : '') + (o.topN ? ', best ' + o.topN : '') + ')';
+    var bl = $('phBadgeLbl'); if (bl) bl.textContent = aiReady() ? 'on-phone' : (st.mode === 'ground' ? groundLbl : 'nuts');
+    if (st.mode === 'ground') {
+      var tc = tally(), edits = (st.added.length ? '+' + st.added.length : '') + (Object.keys(st.removed).length ? ' −' + Object.keys(st.removed).length : '');
+      $('phNsub').textContent = tc.f + ' fresh · ' + tc.o + ' old' + (edits ? ' (' + edits + ')' : '') + (st.preview ? ' · preview' : '');
+    } else {
+      $('phNsub').textContent = '(' + (st.preview ? 'fast preview' : 'auto') + ' ' + st.auto.length + (st.added.length ? ', +' + st.added.length : '') +
+        (Object.keys(st.removed).length ? ', −' + Object.keys(st.removed).length : '') + (o.topN ? ', best ' + o.topN : '') + ')';
+    }
     renderSrc();
     var an = $('phAiN'); if (an && aiReady()) an.textContent = aiNuts().length;
     var ed = $('phAiEdits'); if (ed && aiReady()) ed.textContent = editLine();
@@ -472,10 +521,16 @@
     if (now - lastTap.t < 90 && Math.hypot(x - lastTap.x, y - lastTap.y) < Math.max(6, st.W / 60)) return;
     lastTap = { t: now, x: x, y: y };
     var best = -1, bd = 1e9, src = null;
-    st.auto.forEach(function (n, i) { if (st.removed[i]) return; var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'a'; } });
-    st.added.forEach(function (n, i) { var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'm'; } });
+    st.auto.forEach(function (n, i) { if (st.removed[i] || !passKlass(n)) return; var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'a'; } });
+    st.added.forEach(function (n, i) { if (!passKlass(n)) return; var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'm'; } });
     if (src === 'a') st.removed[best] = true; else if (src === 'm') st.added.splice(best, 1);
-    else { var rs = st.auto.map(function (n) { return n.r; }).sort(function (a, b) { return a - b; }); st.added.push({ x: x, y: y, r: rs.length ? rs[rs.length >> 1] : (o.minR + o.maxR) / 2 }); }
+    else {
+      var pool = st.auto.filter(function (n, i) { return !st.removed[i] && passKlass(n); });
+      var rs = pool.map(function (n) { return n.r; }).sort(function (a, b) { return a - b; });
+      var nut = { x: x, y: y, r: rs.length ? rs[rs.length >> 1] : (o.minR + o.maxR) / 2 };
+      if (st.mode === 'ground') nut.kind = st.klass === 'old' ? 'old' : 'fresh';
+      st.added.push(nut);
+    }
     draw();
     renderSrc();
   }
@@ -504,6 +559,7 @@
   function applyPreset(name) {
     var p = findPreset(name); if (!p) return;
     for (var k in p.o) if (k in o) o[k] = p.o[k];
+    st.mode = 'bench';
     o.preset = name; saveSet(); syncUi(); st.removed = {}; request(false);
     App.toast('Preset: ' + name);
   }
@@ -583,7 +639,7 @@
     var f = { rating: Y.RATINGS[res.r - 1].id, photoCount: activeCount(), estNutsPerTree: res.e.nutsPerTree, estKgHa: res.e.kgHa,
       dropTHa: res.e.tHa, nutsPerM2: res.e.nutsPerM2, kgPerTree: res.e.kgPerTree, areaM2: res.e.areaM2,
       yieldLossPct: exp ? Math.round(res.e.tHa / exp * 1000) / 10 : null,
-      row: t.row || String(s.row), tree: t.tree || '', photoFilter: o.filter, photoPreset: o.preset || '' };
+      row: t.row || String(s.row), tree: t.tree || '', photoFilter: st.mode === 'ground' ? ('ground-' + st.klass) : o.filter, photoPreset: o.preset || '' };
     // which count the mark holds, plus what the AI said (so a block can be recalibrated against both later)
     f.photoCountSrc = usingAi ? 'ai' : 'phone';
     if (aiReady()) {
@@ -603,7 +659,8 @@
   var SLIDERS = [['phThr', 'thr', ''], ['phHueMin', 'hMin', '°'], ['phHueMax', 'hMax', '°'], ['phSat', 'sat', '%'], ['phBri', 'bri', '%'],
     ['phMin', 'minR', ' px'], ['phMax', 'maxR', ' px'], ['phRnd', 'round', '%'], ['phSm', 'smooth', '%'], ['phTopN', 'topN', '']];
   function syncUi() {
-    [].forEach.call(document.querySelectorAll('.ph-filters [data-f]'), function (b) { var on = b.getAttribute('data-f') === o.filter; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    [].forEach.call(document.querySelectorAll('.ph-filters [data-f]'), function (b) { var on = st.mode === 'bench' && b.getAttribute('data-f') === o.filter; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    [].forEach.call(document.querySelectorAll('#phClass [data-k]'), function (b) { var on = b.getAttribute('data-k') === st.klass; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
     [].forEach.call(document.querySelectorAll('.ph-view [data-v]'), function (b) { var on = b.getAttribute('data-v') === st.view; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('phSwipeRow').hidden = st.view !== 'compare'; $('phSwipe').value = st.swipe; $('phSwipeV').textContent = st.swipe + '%';
     $('phEnh').checked = !!o.enhance;
@@ -632,7 +689,7 @@
   $('phCam').onchange = $('phFile').onchange = function () { var f = this.files[0]; this.value = ''; loadFile(f); };
   $('phCanvas').addEventListener('click', tapCanvas);
   [].forEach.call(document.querySelectorAll('.ph-filters [data-f]'), function (b) {
-    b.onclick = function () { o.filter = b.getAttribute('data-f'); o.preset = ''; saveSet(); syncUi(); st.removed = {}; request(false); };
+    b.onclick = function () { st.mode = 'bench'; o.filter = b.getAttribute('data-f'); o.preset = ''; saveSet(); syncUi(); st.removed = {}; request(false); };
   });
   [].forEach.call(document.querySelectorAll('.ph-view [data-v]'), function (b) {
     b.onclick = function () { st.view = b.getAttribute('data-v'); o.view = st.view; saveSet(); syncUi(); draw(); };
@@ -684,6 +741,14 @@
   };
   (function () { var c = $('phAiDontShow'); if (c) c.onchange = function () { if (this.checked && window.AICount) window.AICount.setNoticeSeen(true); }; })();
   [].forEach.call(document.querySelectorAll('#phSrc [data-src]'), function (b) { b.onclick = function () { setSrc(b.getAttribute('data-src')); }; });
+  function setKlass(k) {
+    if (k !== 'fresh' && k !== 'old' && k !== 'both') return;
+    var was = st.mode;
+    st.klass = k; o.klass = k; saveSet();
+    if (was !== 'ground') { st.mode = 'ground'; syncUi(); st.removed = {}; if (st.px) request(false); else draw(); return; }
+    syncUi(); draw();
+  }
+  [].forEach.call(document.querySelectorAll('#phClass [data-k]'), function (b) { b.onclick = function () { setKlass(b.getAttribute('data-k')); }; });
   window.Photo = {
     shown: shown, hidden: hidden,
     setImage: function (im, t) { if (t) st.tag = t; setPhoto(im); },
@@ -700,7 +765,8 @@
     // test/debug hooks (also handy for a future calibration screen)
     presets: allPresets, applyPreset: applyPreset, savePreset: function (name) { var l = presets().filter(function (p) { return p.name !== name; }); l.push({ name: name, o: presetPayload() }); savePresets(l); o.preset = name; saveSet(); syncUi(); },
     view: function (v) { if (v) { st.view = v; o.view = v; syncUi(); draw(); } return st.view; },
-    state: function () { return { W: st.W, H: st.H, pw: st.pw, ph: st.ph, preview: !!st.preview, busy: !!st.busy, live: st.live, gen: st.gen, filter: o.filter, topN: o.topN }; },
+    state: function () { return { W: st.W, H: st.H, pw: st.pw, ph: st.ph, preview: !!st.preview, busy: !!st.busy, live: st.live, gen: st.gen, filter: o.filter, topN: o.topN, mode: st.mode, klass: st.klass, passes: st.passes, work: WORK }; },
+    klass: function (v) { if (v) setKlass(v); return st.klass; },
     stopLive: stopLive, tap: tapCanvas
   };
   // hidden camera controls that a UI test (or a keyboard) can drive

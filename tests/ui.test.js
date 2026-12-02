@@ -456,6 +456,66 @@ let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
   assert.ok(leak.outStable, 'the results panel is not rewritten when nothing changed');
   ok(`photo: retakes release the old bitmap (${leak.closed} closed), 0 idle repaints, stable results panel`);
 
+  // ---- two-class ground count: 2000 px working edge, Fresh / Old / Both without a re-detect ----
+  const ground = await page.evaluate(async () => {
+    const big = document.createElement('canvas'); big.width = 2400; big.height = 1600;
+    big.getContext('2d').fillStyle = '#3a3228'; big.getContext('2d').fillRect(0, 0, 2400, 1600);
+    const bmp = await createImageBitmap(big);
+    const passesBefore = Photo.state().passes;
+    Photo.klass('fresh');
+    Photo.setImage(bmp, { ts: 1, pos: App.lastPos(), row: '2', tree: '5' });
+    const st = Photo.state();
+    const c = document.createElement('canvas'); c.width = 360; c.height = 260;
+    const x = c.getContext('2d');
+    const imd = x.createImageData(360, 260);
+    const DIRT = [110, 90, 70], FRESH = [80, 120, 30], PALE = [180, 175, 170];
+    for (let i = 0; i < 360 * 260; i++) { imd.data[i * 4] = DIRT[0]; imd.data[i * 4 + 1] = DIRT[1]; imd.data[i * 4 + 2] = DIRT[2]; imd.data[i * 4 + 3] = 255; }
+    function disk(cx, cy, rad, col) {
+      for (let y = cy - rad; y <= cy + rad; y++) for (let xx = cx - rad; xx <= cx + rad; xx++) {
+        if ((xx - cx) ** 2 + (y - cy) ** 2 <= rad * rad) { const p = (y * 360 + xx) * 4; imd.data[p] = col[0]; imd.data[p + 1] = col[1]; imd.data[p + 2] = col[2]; imd.data[p + 3] = 255; }
+      }
+    }
+    disk(70, 70, 16, FRESH); disk(180, 80, 16, FRESH); disk(280, 64, 16, FRESH);
+    disk(90, 190, 14, PALE); disk(220, 200, 14, PALE);
+    x.putImageData(imd, 0, 0);
+    const im = new Image(); im.src = c.toDataURL('image/png'); await im.decode();
+    Photo.setImage(im, { ts: 2, pos: App.lastPos(), row: '2', tree: '5' });
+    await new Promise(r => setTimeout(r, 450));
+    const freshBtn = document.querySelector('#phClass [data-k="fresh"]');
+    const passes = Photo.state().passes;
+    const fresh = { n: Photo.count(), klass: Photo.state().klass, sub: document.getElementById('phNsub').textContent, pressed: freshBtn.getAttribute('aria-pressed'), on: freshBtn.classList.contains('on') };
+    document.querySelector('#phClass [data-k="old"]').click();
+    await new Promise(r => setTimeout(r, 120));
+    const old = { n: Photo.count(), klass: Photo.state().klass, passes: Photo.state().passes, sub: document.getElementById('phNsub').textContent };
+    document.querySelector('#phClass [data-k="both"]').click();
+    await new Promise(r => setTimeout(r, 120));
+    const both = { n: Photo.count(), passes: Photo.state().passes, sub: document.getElementById('phNsub').textContent };
+    document.querySelector('#phClass [data-k="fresh"]').click();
+    await new Promise(r => setTimeout(r, 80));
+    const beforeTap = Photo.count(), passesTap = Photo.state().passes;
+    const cv = document.getElementById('phCanvas'), bb = cv.getBoundingClientRect();
+    cv.dispatchEvent(new MouseEvent('click', { clientX: bb.left + bb.width * 0.5, clientY: bb.top + bb.height * 0.45, bubbles: true }));
+    return { res: { w: st.W, h: st.H, work: st.work, mode: st.mode, klass: st.klass, grew: st.passes > passesBefore }, fresh, old, both, passes, beforeTap, afterTap: Photo.count(), passesTap, passesAfter: Photo.state().passes, kinds: Photo.auto().map(n => n.kind) };
+  });
+  assert.equal(ground.res.work, 2000, 'working long edge constant');
+  assert.equal(ground.res.w, 2000, '2400 px photo is scaled to 2000: ' + ground.res.w + 'x' + ground.res.h);
+  assert.equal(ground.res.h, 1333, 'aspect kept: ' + ground.res.h);
+  assert.equal(ground.res.mode, 'ground');
+  assert.ok(ground.res.grew, 'loading a photo runs detection');
+  assert.equal(ground.fresh.klass, 'fresh');
+  assert.equal(ground.fresh.pressed, 'true');
+  assert.ok(ground.fresh.on, 'Fresh green starts selected');
+  assert.equal(ground.fresh.n, 3, 'fresh count ' + ground.fresh.n + ' ' + ground.fresh.sub);
+  assert.ok(/3 fresh · 2 old/.test(ground.fresh.sub), ground.fresh.sub);
+  assert.equal(ground.old.n, 2, 'old count ' + ground.old.n);
+  assert.equal(ground.old.passes, ground.passes, 'switching to Old shells did not re-run detection');
+  assert.equal(ground.both.n, 5, 'both is the sum');
+  assert.equal(ground.both.passes, ground.passes, 'switching to Both did not re-run detection');
+  assert.ok(ground.kinds.includes('fresh') && ground.kinds.includes('old'), 'auto nuts keep their class: ' + ground.kinds.join(','));
+  assert.equal(ground.afterTap, ground.beforeTap + 1, 'tap adds one nut of the active class');
+  assert.equal(ground.passesAfter, ground.passesTap, 'a tap does not re-run detection');
+  ok(`photo: ground detector at ${ground.res.w}×${ground.res.h}, Fresh/Old/Both ${ground.fresh.n}/${ground.old.n}/${ground.both.n} without a re-detect`);
+
   // ---- layout: the photo bench must not overlap at 390x844 or 360x640 ----
   for (const [w, h] of [[390, 844], [360, 640]]) {
     await page.setViewport({ width: w, height: h, deviceScaleFactor: 2, isMobile: true, hasTouch: true }); await sleep(350);
