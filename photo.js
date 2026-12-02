@@ -49,17 +49,25 @@
     stream: null, live: false, tag: null, saving: false, editingName: false,
     // AI second opinion (aicount.js does the downscale + POST): dets are in working-copy pixels like st.auto
     ai: null, aiDets: [], aiRemoved: {}, aiAdded: [], aiSeq: 0, aiBusy: false, aiNote: '', aiWarned: false, costDismissed: false,
-    saveSrc: 'phone'           // which count the mark saves: 'phone' | 'ai'
+    saveSrc: 'phone',          // which count the mark saves: 'phone' | 'ai'
+    sizeLinked: false,         // after "Use weight", diameter changes keep writing the NIS field until the user types grams
+    sizeApplying: false
   };
   var o = load();
   function defaults() {
     return { filter: 'brown', enhance: false, thr: 22, minR: 8, maxR: 70, round: 28, smooth: 28, topN: 0,
-      hMin: 10, hMax: 50, sat: 18, bri: 16, areaM2: 1, nisG: 7.5, rowSp: 8, view: 'highlight', preset: 'Ground nuts' };
+      hMin: 10, hMax: 50, sat: 18, bri: 16, areaM2: 1, nisG: 7.5, rowSp: 8, view: 'highlight', preset: 'Ground nuts',
+      nisMode: 'diameter', nisDiameterMm: 24, nisBand: '22-24', nisShowRef: true, nisMix: {}, nisSource: 'manual' };
   }
   function load() {
     var a = {}; try { a = JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) {}
     var d = defaults(); for (var k in d) if (a[k] == null) a[k] = d[k];
     if (PC && PC.FILTERS.indexOf(a.filter) < 0) a.filter = 'brown';
+    if (a.nisMode !== 'band' && a.nisMode !== 'mix') a.nisMode = 'diameter';
+    if (!(+a.nisDiameterMm >= 14 && +a.nisDiameterMm <= 32)) a.nisDiameterMm = 24;
+    if (!a.nisMix || typeof a.nisMix !== 'object' || Array.isArray(a.nisMix)) a.nisMix = {};
+    if (a.nisSource !== 'diameter' && a.nisSource !== 'band' && a.nisSource !== 'distribution') a.nisSource = 'manual';
+    if (window.NutSize && !NutSize.bandById(a.nisBand)) a.nisBand = '22-24';
     return a;
   }
   function saveSet() { try { localStorage.setItem(SKEY, JSON.stringify(o)); } catch (e) {} }
@@ -438,6 +446,7 @@
     var exp = App.expectedTHa ? App.expectedTHa() : null;
     var loss = exp ? Math.round(e.tHa / exp * 1000) / 10 : null;
     var html = '<div class="sr"><span>Count used (' + src + ')</span><b>' + n + '</b></div>' +
+      '<div class="sr"><span>NIS weight</span><b>' + e.nisG + ' g</b></div>' +
       '<div class="sr"><span>Nuts / m²</span><b>' + e.nutsPerM2 + '</b></div>' +
       '<div class="sr"><span>kg / tree dropped</span><b>' + e.kgPerTree + ' kg</b></div>' +
       '<div class="sr"><span>Nuts on one tree\'s ground</span><b>' + e.nutsPerTree + '</b></div>' +
@@ -583,7 +592,17 @@
     var f = { rating: Y.RATINGS[res.r - 1].id, photoCount: activeCount(), estNutsPerTree: res.e.nutsPerTree, estKgHa: res.e.kgHa,
       dropTHa: res.e.tHa, nutsPerM2: res.e.nutsPerM2, kgPerTree: res.e.kgPerTree, areaM2: res.e.areaM2,
       yieldLossPct: exp ? Math.round(res.e.tHa / exp * 1000) / 10 : null,
-      row: t.row || String(s.row), tree: t.tree || '', photoFilter: o.filter, photoPreset: o.preset || '' };
+      row: t.row || String(s.row), tree: t.tree || '', photoFilter: o.filter, photoPreset: o.preset || '',
+      nisG: res.e.nisG, nisSource: o.nisSource || 'manual' };
+    if (f.nisSource !== 'manual') {
+      var sz = currentSizeEst();
+      if (sz && sz.ok) {
+        f.nisDiameterMm = Math.round(sz.diameterMm * 100) / 100;
+        f.nisLowG = sz.lowG2; f.nisHighG = sz.highG2;
+        if (sz.band) f.nisSizeBand = sz.band;
+        if (sz.mode === 'distribution' && sz.parts && sz.parts.length) f.nisMix = sz.parts.map(function (p) { return p.band + ':' + p.n; }).join(';');
+      }
+    }
     // which count the mark holds, plus what the AI said (so a block can be recalibrated against both later)
     f.photoCountSrc = usingAi ? 'ai' : 'phone';
     if (aiReady()) {
@@ -616,12 +635,125 @@
     var hueOn = o.filter === 'green' || o.filter === 'hueband';
     $('phHueMin').disabled = $('phHueMax').disabled = !hueOn;
     $('phHueMin').closest('.field').style.opacity = $('phHueMax').closest('.field').style.opacity = hueOn ? 1 : 0.45;
-    if ($('phArea')) $('phArea').value = o.areaM2; $('phNis').value = o.nisG;
+    if ($('phArea')) $('phArea').value = o.areaM2;
+    if ($('phNis') && document.activeElement !== $('phNis')) $('phNis').value = o.nisG;
+    renderNisSrc();
     if (!$('phRowSp').dataset.touched) { o.rowSp = App.rowSpacing ? App.rowSpacing() : o.rowSp; }
     $('phRowSp').value = o.rowSp; if (!$('phTreeSp').dataset.touched) $('phTreeSp').value = App.spacing();
     if ($('phExpected') && App.expectedTHa) { var ex = App.expectedTHa(); $('phExpected').value = ex || ''; }
     syncAi(true);
     fillPresetSelect();
+  }
+
+  // ---------- nut size calculator (Agronica size-to-weight index) ----------
+  function currentSizeEst() {
+    var NS = window.NutSize; if (!NS) return null;
+    if (o.nisMode === 'mix') {
+      var rows = NS.BANDS.map(function (b) { return { band: b.id, n: o.nisMix ? o.nisMix[b.id] : 0 }; });
+      return NS.fromDistribution(rows);
+    }
+    if (o.nisMode === 'band') return NS.fromBand(o.nisBand || '22-24');
+    return NS.fromDiameter(o.nisDiameterMm);
+  }
+  function renderNisSrc() {
+    var el = $('phNisSrc'); if (!el) return;
+    if (!o.nisSource || o.nisSource === 'manual') { el.textContent = 'Typed grams. Open Size to estimate from diameter instead.'; return; }
+    var sz = currentSizeEst();
+    if (!sz || !sz.ok) { el.textContent = 'Using the grams from the size calculator.'; return; }
+    var how = sz.mode === 'band' ? sz.bandLabel : (sz.mode === 'distribution' ? 'size mix, mean ' + sz.diameterMm.toFixed(1) + ' mm' : sz.diameterMm.toFixed(1) + ' mm');
+    el.textContent = 'From Nut size · ' + how + ' · ' + sz.nisG2.toFixed(2) + ' g at 10% moisture' + (sz.extrapolated ? ' · extrapolated' : '');
+  }
+  function renderSize() {
+    var NS = window.NutSize, est = currentSizeEst();
+    var chart = $('phSizeChart');
+    if (chart && NS) {
+      chart.innerHTML = NS.chartSvg({
+        diameterMm: est && est.ok ? est.diameterMm : +o.nisDiameterMm,
+        weightG: est && est.ok ? est.nisG : null,
+        lowG: est && est.ok ? est.lowG : null,
+        highG: est && est.ok ? est.highG : null,
+        show15: o.nisShowRef !== false, showFresh: o.nisShowRef !== false,
+        extrapolated: !!(est && est.ok && est.extrapolated)
+      });
+    }
+    var leg = document.querySelectorAll('.ph-size-legend .lg-opt');
+    [].forEach.call(leg, function (n) { n.classList.toggle('off', o.nisShowRef === false); });
+    var out = $('phSizeOut');
+    if (out) {
+      if (!est || !est.ok) out.innerHTML = '<p class="dim small-txt">' + esc((est && est.reason) || 'Enter a diameter.') + '</p>';
+      else {
+        var curveNote = '';
+        if (est.mode === 'distribution' && est.curveG != null && Math.abs(est.curveG - est.nisG) >= 0.05) {
+          curveNote = '<p class="dim small-txt">Count-weighted mean nut is ' + est.nisG2.toFixed(2) + ' g. The curve at the mean diameter (' + est.diameterMm.toFixed(1) + ' mm) is ' + NS.round2(est.curveG).toFixed(2) + ' g. The average nut is what gets used.</p>';
+        }
+        out.innerHTML = '<div class="sr"><span>Mean diameter</span><b>' + est.diameterMm.toFixed(1) + ' mm</b></div>' +
+          '<div class="sr"><span>NIS weight, 10% moisture</span><b>' + est.nisG2.toFixed(2) + ' g</b></div>' +
+          '<div class="sr"><span>Thin–thick shell</span><b>' + est.lowG2.toFixed(2) + ' – ' + est.highG2.toFixed(2) + ' g</b></div>' +
+          '<div class="sr"><span>Nuts / kg</span><b>' + est.nutsPerKgR + '</b></div>' +
+          '<div class="sr"><span>Kernel (model)</span><b>' + est.kernelG2.toFixed(2) + ' g</b></div>' +
+          '<p class="ph-size-ex' + (est.extrapolated ? '' : ' ok') + '" id="phSizeExtrap">' +
+          (est.extrapolated ? 'Extrapolated — outside the 20–28 mm commercial calibration range.' : 'Within the 20–28 mm calibration range.') + '</p>' + curveNote;
+      }
+    }
+    var btn = $('phSizeUse');
+    if (btn) {
+      var span = btn.querySelector('span');
+      btn.disabled = !(est && est.ok);
+      if (span) span.textContent = est && est.ok ? 'Use weight · ' + est.nisG2.toFixed(2) + ' g' : 'Use weight';
+    }
+    var dv = $('phDiamV'); if (dv) dv.textContent = (Math.round(+o.nisDiameterMm * 10) / 10).toFixed(1);
+  }
+  function syncSizeControls() {
+    [].forEach.call(document.querySelectorAll('.ph-size-mode [data-mode]'), function (b) {
+      var on = b.getAttribute('data-mode') === o.nisMode;
+      b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    var diam = $('phSizeDiam'), bands = $('phSizeBands'), mix = $('phSizeMix');
+    if (diam) diam.hidden = o.nisMode !== 'diameter';
+    if (bands) bands.hidden = o.nisMode !== 'band';
+    if (mix) mix.hidden = o.nisMode !== 'mix';
+    [].forEach.call(document.querySelectorAll('#phSizeBands [data-band]'), function (b) {
+      var on = b.getAttribute('data-band') === o.nisBand;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var sl = $('phDiam'), num = $('phDiamN');
+    var shown = (Math.round(+o.nisDiameterMm * 10) / 10).toFixed(1);
+    if (sl && document.activeElement !== sl) sl.value = shown;
+    if (num && document.activeElement !== num) num.value = shown;
+    if ($('phSizeRef')) $('phSizeRef').checked = o.nisShowRef !== false;
+    [].forEach.call(document.querySelectorAll('#phSizeMix input[data-band]'), function (inp) {
+      if (document.activeElement === inp) return;
+      var v = o.nisMix && o.nisMix[inp.getAttribute('data-band')];
+      inp.value = v > 0 ? v : '';
+    });
+  }
+  function setDiameter(v) {
+    var n = Math.round(+v * 10) / 10;
+    if (!(n >= 14 && n <= 32)) return;
+    o.nisDiameterMm = n; o.nisMode = 'diameter';
+    if ($('phDiam') && document.activeElement !== $('phDiam')) $('phDiam').value = n.toFixed(1);
+    if ($('phDiamN') && document.activeElement !== $('phDiamN')) $('phDiamN').value = n.toFixed(1);
+    saveSet(); syncSizeControls(); renderSize();
+    if (st.sizeLinked) applySizeWeight(true);
+  }
+  function applySizeWeight(quiet) {
+    var est = currentSizeEst();
+    if (!est || !est.ok) { if (!quiet && window.App) App.toast(est && est.reason ? est.reason : 'Enter a nut size first'); return; }
+    st.sizeLinked = true;
+    st.sizeApplying = true;
+    o.nisG = est.nisG2;
+    o.nisSource = est.mode === 'distribution' ? 'distribution' : est.mode;
+    if ($('phNis')) $('phNis').value = est.nisG2.toFixed(2);
+    st.sizeApplying = false;
+    saveSet(); renderNisSrc(); calc();
+  }
+  function toggleSize(force) {
+    var panel = $('phSize'); if (!panel) return;
+    var open = force != null ? !!force : panel.hidden;
+    panel.hidden = !open;
+    var b = $('phSizeBtn');
+    if (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); b.classList.toggle('on', open); }
+    if (open) { syncSizeControls(); renderSize(); try { panel.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
   }
 
   // ---------- wiring ----------
@@ -651,7 +783,15 @@
     };
     $(s[0]).onchange = function () { if (st.px) { clearTimeout(idleTimer); analyse(true); } };
   });
-  [['phArea', 'areaM2'], ['phNis', 'nisG'], ['phRowSp', 'rowSp']].forEach(function (s) { $(s[0]).oninput = function () { if (+this.value > 0) { o[s[1]] = +this.value; if (s[1] === 'rowSp') this.dataset.touched = 1; saveSet(); calc(); } }; });
+  [['phArea', 'areaM2'], ['phRowSp', 'rowSp']].forEach(function (s) { $(s[0]).oninput = function () { if (+this.value > 0) { o[s[1]] = +this.value; if (s[1] === 'rowSp') this.dataset.touched = 1; saveSet(); calc(); } }; });
+  $('phNis').oninput = function () {
+    if (st.sizeApplying) return;
+    if (!(+this.value > 0)) return;
+    st.sizeLinked = false;
+    o.nisSource = 'manual';
+    o.nisG = +this.value;
+    saveSet(); renderNisSrc(); calc();
+  };
   $('phTreeSp').oninput = function () { this.dataset.touched = 1; calc(); };
   if ($('phExpected')) $('phExpected').oninput = function () { if (App.setExpected) App.setExpected(this.value === '' ? 0 : +this.value); calc(); };
   $('phPreset').onchange = function () { if (this.value) applyPreset(this.value); else { o.preset = ''; saveSet(); } };
@@ -675,6 +815,32 @@
   };
   $('phReset').onclick = function () { st.added = []; st.removed = {}; draw(); };
   $('phSave').onclick = saveMark;
+  if ($('phSizeBtn')) $('phSizeBtn').onclick = function () { toggleSize(); };
+  [].forEach.call(document.querySelectorAll('.ph-size-mode [data-mode]'), function (b) {
+    b.onclick = function () { o.nisMode = b.getAttribute('data-mode'); saveSet(); syncSizeControls(); renderSize(); if (st.sizeLinked) applySizeWeight(true); };
+  });
+  if ($('phDiam')) $('phDiam').oninput = function () { setDiameter(this.value); };
+  if ($('phDiamN')) $('phDiamN').oninput = function () { if (+this.value >= 14 && +this.value <= 32) setDiameter(this.value); };
+  [].forEach.call(document.querySelectorAll('#phSizeBands [data-band]'), function (b) {
+    b.onclick = function () {
+      o.nisMode = 'band'; o.nisBand = b.getAttribute('data-band');
+      var band = window.NutSize && NutSize.bandById(o.nisBand);
+      if (band) o.nisDiameterMm = band.mid;
+      saveSet(); syncSizeControls(); renderSize(); if (st.sizeLinked) applySizeWeight(true);
+    };
+  });
+  [].forEach.call(document.querySelectorAll('#phSizeMix input[data-band]'), function (inp) {
+    inp.oninput = function () {
+      o.nisMode = 'mix';
+      if (!o.nisMix) o.nisMix = {};
+      var n = +this.value;
+      o.nisMix[this.getAttribute('data-band')] = n > 0 ? n : 0;
+      saveSet(); syncSizeControls(); renderSize(); if (st.sizeLinked) applySizeWeight(true);
+    };
+  });
+  if ($('phSizeRef')) $('phSizeRef').onchange = function () { o.nisShowRef = this.checked; saveSet(); renderSize(); };
+  if ($('phSizeUse')) $('phSizeUse').onclick = applySizeWeight;
+  if (window.NutSize) NutSize.onIndex(function () { if ($('phSize') && !$('phSize').hidden) renderSize(); });
   $('phAi').onclick = runAi;
   $('phAiDismiss').onclick = function () {
     var c = $('phAiDontShow');
@@ -701,7 +867,8 @@
     presets: allPresets, applyPreset: applyPreset, savePreset: function (name) { var l = presets().filter(function (p) { return p.name !== name; }); l.push({ name: name, o: presetPayload() }); savePresets(l); o.preset = name; saveSet(); syncUi(); },
     view: function (v) { if (v) { st.view = v; o.view = v; syncUi(); draw(); } return st.view; },
     state: function () { return { W: st.W, H: st.H, pw: st.pw, ph: st.ph, preview: !!st.preview, busy: !!st.busy, live: st.live, gen: st.gen, filter: o.filter, topN: o.topN }; },
-    stopLive: stopLive, tap: tapCanvas
+    stopLive: stopLive, tap: tapCanvas,
+    sizeEstimate: currentSizeEst, openSize: function () { toggleSize(true); }, applySize: applySizeWeight
   };
   // hidden camera controls that a UI test (or a keyboard) can drive
   window.addEventListener('pagehide', stopLive);

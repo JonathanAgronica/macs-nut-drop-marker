@@ -58,7 +58,15 @@ The Photo tab's **AI count** is the same AgronicaWorld vision endpoint as the yi
   **Ground sample** (not canopy %): nuts in the photo ÷ the framed area in m² (a 1 m² quadrat, the under-tree drop zone,
   or a ground frame; default 1 m²) = **nuts/m²**. × 10 × NIS grams = **dropped kg/ha** (and t/ha NIS). ÷ trees/ha
   (10 000 / (row spacing × tree spacing), default **8 m × 3 m**) = **kg/tree dropped**, and nuts/m² × the bay = nuts on
-  one tree's ground. NIS weight defaults to 7.5 g — weigh 100 nuts from the block. Saved as a mark with `photoCount`,
+  one tree's ground. NIS weight defaults to 7.5 g — weigh 100 nuts from the block, or press **Size** beside the grams
+  box. The Agronica nut size calculator (offline, `nutsize.js` + `data/nut_size_weight_index.json`, precached) estimates
+  NIS grams from a mean diameter (14–32 mm), a WMO/AMS processor band (18–20, 20–22, 22–24, 24–26, 26+), or a
+  count/% mix of those bands. The model is `weight_g = a * d^3` at 10% moisture (`a = 0.0004985444565137446`), with a
+  thin-to-thick shell envelope, optional 1.5% moisture and fresh curves, nuts/kg and a modelled kernel weight. Diameters
+  outside 20–28 mm are flagged as extrapolated. **Use weight** writes the grams into the NIS field and the drop estimate
+  updates immediately; typing grams yourself switches back to a manual weight. The chosen grams, diameter, band and
+  source are stored on the mark and round-trip through KML and CSV (`nis_g`, `nis_diameter_mm`, `nis_size_band`,
+  `nis_source`). They are not added to the AgronicaWorld upload, which keeps the existing mark contract. Saved as a mark with `photoCount`,
   `nutsPerM2`, `estNutsPerTree`, `kgPerTree`, `estKgHa`, `dropTHa`, `areaM2`, `photoFilter`, `photoPreset` and a 1–5
   drop rating from the measured t/ha (under 0.25 = 1 Minimal, 0.25–0.8 = 2 Light, 0.8–1.6 = 3 Moderate, 1.6–3 = 4 Heavy,
   3 and over = 5 Severe). The default filter preset is **Ground nuts** (brown / husked nuts on soil, mulch or grass).
@@ -221,7 +229,8 @@ TEST) - no real farm data was touched.
 `index.html`, `style.css` (shared Agronica style) + `yield.css`, `yield.js` (nut-drop ratings, colours, KML/CSV, merge, interpolation, summary, dropped t/ha),
 `ymap.js` (Leaflet map + IDW heat layer), `app.js` (session, GPS, rows/trees, prompts, pad, export/import), `photocount.js`
 (the nine-filter detector, Otsu, FRST circle finder and yield maths - pure, no canvas, so Node tests run it directly),
-`photo.js` (Photo tab: decode/EXIF, preview + full passes, mask painting, taps, presets, camera lifecycle, AI overlay),
+`nutsize.js` (Agronica NIS size-to-weight model, processor bands and the graph; data in `data/nut_size_weight_index.json`),
+`photo.js` (Photo tab: decode/EXIF, preview + full passes, mask painting, taps, presets, camera lifecycle, AI overlay, size calculator),
 `aicount.js` (AI count: 1600 px downscale, multipart POST, error wording, spend counter), `upload.js`,
 `config.js`, `extras.js` (About, Macca, ads), `sw.js`, `manifest.json`, `ads.json`; `tests/synth.js` is the synthetic
 canopy generator used by the pure-logic tests.
@@ -234,6 +243,8 @@ canopy generator used by the pure-logic tests.
 ```
 python3 -m http.server 8231 &
 NODE_PATH=/path/to/node_modules(puppeteer-core, @xmldom/xmldom) node tests/logic.test.js
+NODE_PATH=... node tests/nutsize.test.js
+NODE_PATH=... node tests/nutsize-ui.test.js [baseUrl] [screenshotDir]
 NODE_PATH=... node tests/ui.test.js [baseUrl] [screenshotDir]
 NODE_PATH=... node tests/upload.test.js [baseUrl]      # stub AgronicaWorld endpoint: flat schema, 1 MB/5000 caps, 400/401/429/503, bins, matched/unmatched
 NODE_PATH=... node tests/ai.test.js [baseUrl] [shotDir] # stub AI endpoint: 1600 px downscale (asserts the posted bytes),
