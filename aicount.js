@@ -5,7 +5,8 @@
    contract (README "AI count"):
      POST {AI_COUNT_URL}  X-Ingest-Key: <config INGEST_KEY>  multipart/form-data
        image   JPEG, long edge ~1600 px, quality 0.85 (downscaled here before upload)
-       deviceId, sessionId, block, variety, row, treeFrom, treeTo, coverPct, rowSp, treeSp, nisG   (optional)
+       deviceId, sessionId, block, variety, row, treeFrom, treeTo, coverPct, rowSp, treeSp, nisG,
+       areaM2, mode, context   (optional; nut drop sends mode=ground-nuts, context=nut-drop, areaM2)
      ->  { ok, count, confidence, detections:[{x,y,r}] (0..1, r a fraction of width), nutsPerTree, kgHa, model, note }
      errors: 400 bad field, 413 too big (retried once smaller here), 415, 429 + Retry-After, 502, 503 no key
    limits: 30 calls/device/hour, 60/IP/hour. Cost ~3.1 US cents a photo on the default model. */
@@ -14,7 +15,7 @@
   var EDGE = 1600, EDGE_RETRY = 1200, QUALITY = 0.85, QUALITY_RETRY = 0.8;
   var MAX_BYTES = 6 * 1024 * 1024;          // server: image <= 6 MB, body <= 8 MB
   var COST_CENTS = 3;                       // ~3.1c: the notice says "about 3c"
-  var SKEY = 'myl-ai-stats-v1', NKEY = 'myl-ai-notice-v1';
+  var SKEY = 'ndm-ai-stats-v1', NKEY = 'ndm-ai-notice-v1';
 
   var env = (typeof root !== 'undefined' ? root : {});
 
@@ -63,9 +64,11 @@
   // ---------- request ----------
   function form(blob, meta) {
     var fd = new FormData();
-    fd.append('image', blob, 'nut-photo.jpg');
+    fd.append('image', blob, 'ground-nuts.jpg');
     var m = meta || {};
-    ['deviceId', 'sessionId', 'block', 'variety', 'row', 'treeFrom', 'treeTo', 'coverPct', 'rowSp', 'treeSp', 'nisG'].forEach(function (k) {
+    // coverPct stays accepted so a canopy-style caller is not rejected. Nut drop sends areaM2 + mode instead,
+    // and does not invent a canopy percent (the server leaves kgHa null without coverPct; this app recomputes).
+    ['deviceId', 'sessionId', 'block', 'variety', 'row', 'treeFrom', 'treeTo', 'coverPct', 'rowSp', 'treeSp', 'nisG', 'areaM2', 'mode', 'context'].forEach(function (k) {
       var v = m[k];
       if (v == null || v === '') return;
       if (k === 'treeFrom' || k === 'treeTo') { v = Math.round(+v); if (!isFinite(v) || v < 0) return; }

@@ -8,8 +8,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Yield Marker">
-<meta name="description" content="Mac's Yield Marker by Agronica: rate macadamia yield or record nut counts and bin weights at GPS points, see a coloured yield map, export KML/CSV.">
+<meta name="apple-mobile-web-app-title" content="Nut Drop">
+<meta name="description" content="Mac's Nut Drop Marker by Agronica: rate macadamia nut drop while driving rows, count fallen nuts on the ground, and estimate the drop in yield. Heat map and KML/CSV export.">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="yield.css">
-<title>Mac's Yield Marker - Agronica</title>
+<title>Mac's Nut Drop Marker - Agronica</title>
 </head>
 <body data-view="mark">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -50,15 +50,15 @@
 </svg>
 
 <header>
-  <img src="icons/logo.png" alt="Mac's Yield Marker" class="logo">
-  <div class="title"><img src="img/agronica-logo.svg" alt="Agronica" class="hlogo"><span>Mac's Yield Marker</span></div>
+  <img src="icons/logo.png" alt="Mac's Nut Drop Marker" class="logo">
+  <div class="title"><img src="img/agronica-logo.svg" alt="Agronica" class="hlogo"><span>Mac's Nut Drop Marker</span></div>
   <div id="status" class="pill off"><i></i><b>STOPPED</b></div>
-  <button id="helpFab" class="help-fab js-help" type="button" aria-label="Ask Macca, the Yield Marker Helper" title="Ask Macca"><img src="img/helper.png" alt="" width="36" height="36"><b>?</b></button>
+  <button id="helpFab" class="help-fab js-help" type="button" aria-label="Ask Macca, the Nut Drop Helper" title="Ask Macca"><img src="img/helper.png" alt="" width="36" height="36"><b>?</b></button>
 </header>
 
 <div id="views">
   <!-- ============ MARK ============ -->
-  <section id="viewMark" class="view active" aria-label="Mark yield">
+  <section id="viewMark" class="view active" aria-label="Mark nut drop">
     <div class="top">
       <div id="sessCard" class="card">
         <div class="sess-row">
@@ -83,21 +83,22 @@
       </div>
       <div id="msg" role="status"></div>
     </div>
-    <div id="rateBtns" role="group" aria-label="Yield estimate">
-      <button type="button" class="rate r-vhigh" data-rate="vhigh"><span>VERY HIGH</span><small id="nVhigh">0</small></button>
-      <button type="button" class="rate r-high" data-rate="high"><span>HIGH</span><small id="nHigh">0</small></button>
-      <button type="button" class="rate r-medium" data-rate="medium"><span>MEDIUM</span><small id="nMedium">0</small></button>
-      <button type="button" class="rate r-low" data-rate="low"><span>LOW</span><small id="nLow">0</small></button>
-      <button type="button" class="rate r-nil" data-rate="nil"><span>NIL</span><small id="nNil">0</small></button>
+    <p id="dropLine" class="drop-line">1 Minimal (trace) → 5 Severe (heavy ground drop)</p>
+    <div id="rateBtns" role="group" aria-label="Nut drop rating">
+      <button type="button" class="rate r-vhigh" data-rate="vhigh" title="5 Severe — thick nuts on the floor, a major drop in yield"><span>SEVERE</span><small id="nVhigh">0</small></button>
+      <button type="button" class="rate r-high" data-rate="high" title="4 Heavy — a thick layer of nuts under the tree"><span>HEAVY</span><small id="nHigh">0</small></button>
+      <button type="button" class="rate r-medium" data-rate="medium" title="3 Moderate — a clear drop, noticeable yield on the ground"><span>MODERATE</span><small id="nMedium">0</small></button>
+      <button type="button" class="rate r-low" data-rate="low" title="2 Light — scattered nuts under the tree"><span>LIGHT</span><small id="nLow">0</small></button>
+      <button type="button" class="rate r-nil" data-rate="nil" title="1 Minimal — trace drop, only a few nuts on the floor"><span>MINIMAL</span><small id="nNil">0</small></button>
     </div>
-    <div id="rateBtns2"><button type="button" id="btnCount" class="rate2 r-count"><svg class="ic"><use href="#i-scale"/></svg><span>Count / bin weight</span></button></div>
+    <div id="rateBtns2"><button type="button" id="btnCount" class="rate2 r-count"><svg class="ic"><use href="#i-scale"/></svg><span>Ground count / kg</span></button></div>
   </section>
 
   <!-- ============ MAP ============ -->
-  <section id="viewMap" class="view" aria-label="Yield map">
+  <section id="viewMap" class="view" aria-label="Nut drop map">
     <div class="map-top">
       <div class="seg" role="tablist" aria-label="Map colours">
-        <button type="button" data-mode="rating" class="on">Rating</button><button type="button" data-mode="kg">Weight kg</button><button type="button" data-mode="estimate">Estimate</button><button type="button" data-mode="count">Count</button>
+        <button type="button" data-mode="rating" class="on">Rating</button><button type="button" data-mode="tha">t/ha</button><button type="button" data-mode="kg">kg</button><button type="button" data-mode="estimate">Est.</button><button type="button" data-mode="count">Count</button>
       </div>
       <div class="map-acts"><button type="button" class="chip-btn" id="mapFit">Fit</button><button type="button" class="chip-btn" id="mapFollow">Follow me</button><button type="button" class="chip-btn" id="mapSave">Save area offline</button></div>
     </div>
@@ -129,7 +130,7 @@
   <section id="viewPhoto" class="view" aria-label="Photo count">
     <div class="scroll">
       <div class="card">
-        <div class="card-title">Photo count <span class="dim small-txt">on-device estimate</span></div>
+        <div class="card-title">Ground count <span class="dim small-txt">fallen nuts</span></div>
         <div class="btn-row three">
           <button id="phLive" class="soft" type="button"><svg class="ic"><use href="#i-scale"/></svg><span>Live</span></button>
           <button id="phTake" class="start" type="button"><svg class="ic"><use href="#i-pin"/></svg><span>Take photo</span></button>
@@ -142,7 +143,7 @@
         <div id="phWrap" class="ph-wrap empty">
           <canvas id="phCanvas" width="640" height="480"></canvas>
           <video id="phVideo" playsinline muted autoplay hidden></video>
-          <div class="ph-empty">Take a photo of a section of canopy. Nuts found are circled; tap a circle to remove it, tap a nut to add one.</div>
+          <div class="ph-empty">Take a photo of fallen nuts on the ground — soil, mulch or grass. Nuts found are circled; tap a circle to remove it, tap a nut to add one. Indicative only.</div>
           <div class="ph-badge" id="phBadge"><b id="phNBadge">0</b><span id="phBadgeLbl">nuts</span></div>
           <div class="ph-busy hidden" id="phBusy">Analysing</div>
           <div class="ph-busy ai hidden" id="phAiBusy"><i class="spin" aria-hidden="true"></i>Asking AI...</div>
@@ -164,8 +165,8 @@
       </div>
       <div class="card">
         <div class="ph-filters" role="group" aria-label="Filter">
-          <button type="button" data-f="green" class="on">Green husk</button>
-          <button type="button" data-f="brown">Brown</button>
+          <button type="button" data-f="green">Green husk</button>
+          <button type="button" data-f="brown" class="on">Brown</button>
           <button type="button" data-f="shape">Shape</button>
           <button type="button" data-f="satval">Sat+value</button>
           <button type="button" data-f="hueband">Hue band</button>
@@ -203,15 +204,16 @@
         <div id="phAiCount" class="dim small-txt ai-count hidden"></div>
       </div>
       <div class="card">
-        <div class="card-title">Yield estimate <span class="est-badge">ESTIMATE</span></div>
+        <div class="card-title">Nut drop estimate <span class="est-badge">INDICATIVE</span></div>
         <div class="ph-grid">
-          <label>Photo covers % of canopy<input id="phCover" type="number" inputmode="decimal" min="0.5" max="100" step="0.5" value="10"></label>
-          <label>Nut-in-shell weight (g)<input id="phNis" type="number" inputmode="decimal" min="2" max="20" step="0.1" value="7.5"></label>
+          <label>Ground sample (m²)<input id="phArea" type="number" inputmode="decimal" min="0.05" max="80" step="0.1" value="1"></label>
+          <label>NIS nut weight (g)<input id="phNis" type="number" inputmode="decimal" min="2" max="20" step="0.1" value="7.5"></label>
           <label>Row spacing (m)<input id="phRowSp" type="number" inputmode="decimal" min="1" max="20" step="0.1" value="8"></label>
-          <label>Tree spacing (m)<input id="phTreeSp" type="number" inputmode="decimal" min="0.5" max="30" step="0.1" value="4"></label>
+          <label>Tree spacing (m)<input id="phTreeSp" type="number" inputmode="decimal" min="0.5" max="30" step="0.1" value="3"></label>
+          <label>Expected yield (t/ha)<input id="phExpected" type="number" inputmode="decimal" min="0" max="20" step="0.1" placeholder="optional"></label>
         </div>
         <div id="phOut" class="ph-out"></div>
-        <p class="dim small-txt">Rough estimate only: nuts in photo &divide; canopy fraction = nuts per tree; &times; trees/ha &times; NIS weight = kg/ha. Calibrate the NIS weight (start at ~7.5 g nut-in-shell; weigh 100 nuts from the block to calibrate) and the canopy % against real bin weights for each block.</p>
+        <p class="dim small-txt">Indicative only. Nuts in the photo ÷ the ground area you framed (a 1 m² quadrat, the under-tree drop zone, or a ground frame) = nuts/m². That scales to dropped kg/ha and t/ha NIS, and to kg/tree using the block spacing (default 8 m × 3 m). Weigh 100 nuts from the block to set the NIS weight (start at 7.5 g). Enter the block’s expected yield to see the % drop in yield. Tap to correct the circles before you save.</p>
         <button id="phSave" class="start full" type="button"><svg class="ic"><use href="#i-check"/></svg><span>Save as mark</span></button>
       </div>
     </div>
@@ -223,7 +225,7 @@
 
 <nav class="tabs" role="tablist">
   <button id="tabMark" role="tab" aria-selected="true" class="active" data-v="mark"><svg class="ic"><use href="#i-pin"/></svg><span>Mark</span></button>
-  <button id="tabMap" role="tab" aria-selected="false" data-v="map"><svg class="ic"><use href="#i-map"/></svg><span>Yield map</span></button>
+  <button id="tabMap" role="tab" aria-selected="false" data-v="map"><svg class="ic"><use href="#i-map"/></svg><span>Drop map</span></button>
   <button id="tabPhoto" role="tab" aria-selected="false" data-v="photo"><svg class="ic"><use href="#i-scale"/></svg><span>Photo</span></button>
   <button id="tabSum" role="tab" aria-selected="false" data-v="sum"><svg class="ic"><use href="#i-chart"/></svg><span>Summary</span></button>
 </nav>
@@ -236,8 +238,11 @@
     <button id="mImp" class="act" type="button"><svg class="ic"><use href="#i-upload"/></svg>Import / merge KML</button>
     <button id="mSum" class="act" type="button"><svg class="ic"><use href="#i-chart"/></svg>Summary &amp; edit marks</button>
     <div class="act setcard"><b>Driving settings</b>
-      <label>Tree spacing (m, this block)<input id="setSpacing" type="number" inputmode="decimal" min="0.5" max="30" step="0.1" value="4"></label>
-      <label>Prompt for an estimate every N trees (0 = off)<input id="setEvery" type="number" inputmode="numeric" min="0" max="200" step="1" value="10"></label>
+      <label>Tree spacing (m, this block)<input id="setSpacing" type="number" inputmode="decimal" min="0.5" max="30" step="0.1" value="3"></label>
+      <label>Row spacing (m)<input id="setRowSp" type="number" inputmode="decimal" min="1" max="20" step="0.1" value="8"></label>
+      <label>Block area (ha, optional)<input id="setArea" type="number" inputmode="decimal" min="0" max="500" step="0.1" placeholder="for total tonnes"></label>
+      <label>Expected yield (t/ha NIS, optional)<input id="setExpected" type="number" inputmode="decimal" min="0" max="20" step="0.1" placeholder="for % yield loss"></label>
+      <label>Prompt for a nut drop rating every N trees (0 = off)<input id="setEvery" type="number" inputmode="numeric" min="0" max="200" step="1" value="10"></label>
       <label>Farm (sent with uploads)<input id="setFarm" type="text" maxlength="60"></label>
       <label class="chk"><input id="setAutoRow" type="checkbox" checked> Auto row +1 when I U-turn at the row end</label>
       <label class="chk"><input id="setSound" type="checkbox" checked> Beep + vibrate on each tap</label>
@@ -250,15 +255,15 @@
   <input type="file" id="importFile" accept=".kml,application/vnd.google-earth.kml+xml,application/xml,text/xml,*/*" hidden>
 </div>
 
-<div id="est" class="hidden" role="dialog" aria-label="Yield estimate for this segment">
+<div id="est" class="hidden" role="dialog" aria-label="Nut drop rating for this segment">
   <div class="est-panel">
-    <div class="est-head"><div><b id="estTitle">Trees 1-10</b><small id="estSub">Row 1 - tap the yield estimate (1-5)</small></div><button id="estSkip" class="est-skip" type="button">SKIP</button></div>
-    <div id="estKeys" class="est-keys" role="group" aria-label="Estimate 1 to 5">
-      <button type="button" class="ek r-vhigh" data-est="5"><b>5</b><span>Very high</span></button>
-      <button type="button" class="ek r-high" data-est="4"><b>4</b><span>High</span></button>
-      <button type="button" class="ek r-medium" data-est="3"><b>3</b><span>Medium</span></button>
-      <button type="button" class="ek r-low" data-est="2"><b>2</b><span>Low</span></button>
-      <button type="button" class="ek r-nil" data-est="1"><b>1</b><span>Nil</span></button>
+    <div class="est-head"><div><b id="estTitle">Trees 1-10</b><small id="estSub">Row 1 — tap the nut drop (1 minimal … 5 severe)</small></div><button id="estSkip" class="est-skip" type="button">SKIP</button></div>
+    <div id="estKeys" class="est-keys" role="group" aria-label="Nut drop 1 to 5">
+      <button type="button" class="ek r-vhigh" data-est="5"><b>5</b><span>Severe</span></button>
+      <button type="button" class="ek r-high" data-est="4"><b>4</b><span>Heavy</span></button>
+      <button type="button" class="ek r-medium" data-est="3"><b>3</b><span>Moderate</span></button>
+      <button type="button" class="ek r-low" data-est="2"><b>2</b><span>Light</span></button>
+      <button type="button" class="ek r-nil" data-est="1"><b>1</b><span>Minimal</span></button>
     </div>
     <div id="estTimer" class="est-timer"><i></i></div>
   </div>
@@ -285,10 +290,10 @@
   <div class="sheet-head"><b>About Agronica</b><button id="closeAbout" class="soft small" type="button"><svg class="ic"><use href="#i-x"/></svg><span>Close</span></button></div>
   <div id="aboutBody"></div>
 </div>
-<div id="help" class="hidden" role="dialog" aria-label="Macca the Yield Marker Helper">
+<div id="help" class="hidden" role="dialog" aria-label="Macca the Nut Drop Helper">
   <div class="help-back" id="helpBack"></div>
   <div class="help-panel">
-    <div class="help-head"><img src="img/helper.png" alt="" width="44" height="44"><div><b>Macca the Yield Marker Helper</b><small>Ask about the app - works offline</small></div><button id="closeHelp" class="sq small" type="button" aria-label="Close help"><svg class="ic"><use href="#i-x"/></svg></button></div>
+    <div class="help-head"><img src="img/helper.png" alt="" width="44" height="44"><div><b>Macca the Nut Drop Helper</b><small>Ask about the app - works offline</small></div><button id="closeHelp" class="sq small" type="button" aria-label="Close help"><svg class="ic"><use href="#i-x"/></svg></button></div>
     <div id="helpLog" aria-live="polite"></div>
     <div id="helpChips" class="qchips"></div>
     <form id="helpForm" autocomplete="off"><input id="helpInput" type="text" placeholder="Type a question..." aria-label="Your question" enterkeyhint="send"><button type="submit" class="start" id="helpSend">Ask</button></form>

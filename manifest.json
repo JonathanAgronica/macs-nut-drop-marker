@@ -1,7 +1,7 @@
 {
-  "name": "Mac's Yield Marker",
-  "short_name": "Yield Marker",
-  "description": "Agronica macadamia yield marker: rate yield while driving rows, 10-tree estimates, counts, bin weights and photo counts at GPS points; heat map; KML/CSV export.",
+  "name": "Mac's Nut Drop Marker",
+  "short_name": "Nut Drop",
+  "description": "Agronica macadamia nut drop marker: rate ground drop while driving rows, count fallen nuts, estimate dropped t/ha and yield loss; heat map; KML/CSV export.",
   "start_url": "./index.html",
   "scope": "./",
   "id": "./",

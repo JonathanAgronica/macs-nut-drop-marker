@@ -1,14 +1,14 @@
-/* Mac's Yield Marker - main app: session + GPS (2 s), driving rating buttons, row / tree counting with 10-tree estimate
-   prompts, count / bin weight pad, edit / undo, yield map, summary, KML / CSV export + import, upload queue hook. */
+/* Mac's Nut Drop Marker - main app: session + GPS (2 s), one-tap nut-drop ratings, row / tree counting with
+   prompts, ground count / weight pad, edit / undo, drop map, summary, KML / CSV export + import, upload queue hook. */
 (function () {
   'use strict';
-  var KEY = 'myl-state-v1', Y = window.YM;
+  var KEY = 'ndm-state-v1', Y = window.YM;
   var $ = function (id) { return document.getElementById(id); };
   var state = load();
   var watchId = null, tickTimer = null, wakeLock = null, lastPos = null, running = false, statusKind = 'off', updatePending = false;
 
   function blank() { return { marks: [], track: [], sessions: {}, cur: null, row: 1, trees: 0, lastPromptTree: 0, block: '', variety: 'A4',
-    settings: { spacing: {}, every: 10, farm: '', sound: true, autoRow: true } }; }
+    settings: { spacing: {}, every: 10, farm: '', sound: true, autoRow: true, rowSp: 8, areaHa: {}, expectedTHa: {} } }; }
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.marks)) { var b = blank(); for (var k in b) if (s[k] == null) s[k] = b[k]; for (var j in b.settings) if (s.settings[j] == null) s.settings[j] = b.settings[j]; return s; } } catch (e) {}
     return blank();
@@ -18,7 +18,13 @@
   function msg(t, ms) { $('msg').textContent = t || ''; clearTimeout(msgT); if (t) msgT = setTimeout(function () { $('msg').textContent = ''; }, ms || 3500); }
   var toastT;
   function toast(t, ms) { var e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(function () { e.classList.remove('show'); }, ms || 3000); }
-  function spacing() { var v = +state.settings.spacing[state.block || '_']; return v > 0 ? v : 4; }
+  function blockKey() { return state.block || '_'; }
+  function spacing() { var v = +state.settings.spacing[blockKey()]; return v > 0 ? v : 3; }
+  function rowSpacing() { var v = +state.settings.rowSp; return v > 0 ? v : 8; }
+  function areaHa() { var v = state.settings.areaHa && +state.settings.areaHa[blockKey()]; return v > 0 ? v : null; }
+  function expectedTHa() { var v = state.settings.expectedTHa && +state.settings.expectedTHa[blockKey()]; return v > 0 ? v : null; }
+  function setArea(v) { state.settings.areaHa = state.settings.areaHa || {}; if (v > 0) state.settings.areaHa[blockKey()] = v; else delete state.settings.areaHa[blockKey()]; save(); render(); }
+  function setExpected(v) { state.settings.expectedTHa = state.settings.expectedTHa || {}; if (v > 0) state.settings.expectedTHa[blockKey()] = v; else delete state.settings.expectedTHa[blockKey()]; save(); render(); }
   function every() { var v = +state.settings.every; return v >= 0 ? v : 10; }
   function session() { return state.cur && state.sessions[state.cur]; }
 
@@ -143,7 +149,7 @@
     state.marks.forEach(function (m) { if (m.interpolated && m.rating && before[m.id] !== m.rating) queue(m); });
   }
   function rate(id) {
-    var r = Y.rating(id), m = addMark({ rating: id });
+    var r = Y.rating(id), m = addMark({ rating: id, dropTHa: r ? Y.thaFromRating(r.v + 1) : null });
     if (!m) return;
     flash(r.label.toUpperCase(), r.color); beep(300 + r.v * 150, 110); vib(40);
     msg(r.label + ' saved - row ' + m.row + (m.acc != null ? ' (±' + Math.round(m.acc) + ' m)' : ''), 2500);
@@ -164,7 +170,7 @@
     if (estOpen) closeEst(true);
     var p = here();
     estOpen = { from: from, to: to, row: state.row, pos: p ? { lat: p.lat, lon: p.lon, acc: p.acc } : null };
-    $('estTitle').textContent = 'Trees ' + from + '-' + to; $('estSub').textContent = 'Row ' + state.row + ' - tap the yield estimate (1-5)';
+    $('estTitle').textContent = 'Trees ' + from + '-' + to; $('estSub').textContent = 'Row ' + state.row + ' — tap the nut drop (1 minimal … 5 severe)';
     $('est').classList.remove('hidden'); document.body.classList.add('est-open');
     var bar = $('estTimer').querySelector('i'); bar.style.transition = 'none'; bar.style.width = '100%';
     requestAnimationFrame(function () { requestAnimationFrame(function () { bar.style.transition = 'width ' + ESTMS + 'ms linear'; bar.style.width = '0%'; }); });
@@ -176,7 +182,7 @@
     var e = estOpen; estOpen = null; clearTimeout(estT); $('est').classList.add('hidden'); document.body.classList.remove('est-open');
     var f = { treeFrom: e.from, treeTo: e.to, row: String(e.row), tree: String(e.to) };
     if (skipped) { f.interpolated = true; f.rating = ''; }
-    else { f.estimate = value; f.rating = Y.RATINGS[value - 1].id; }
+    else { f.estimate = value; f.rating = Y.RATINGS[value - 1].id; f.dropTHa = Y.thaFromRating(value); }
     var m = addMark(f, { pos: e.pos || here() });
     if (m && !skipped) { var r = Y.rating(m.rating); flash(value + ' ' + r.label.toUpperCase(), r.color); beep(300 + r.v * 150, 110); vib(40); msg('Trees ' + e.from + '-' + e.to + ': ' + r.label); }
     else if (m) msg('Skipped trees ' + e.from + '-' + e.to + ' - will be averaged from nearby marks');
@@ -187,7 +193,7 @@
   function openPad(edit) {
     pad = { unit: 'count', count: '', kg: '', edit: edit || null, rating: edit ? edit.rating || '' : '' };
     if (edit) { pad.count = edit.count != null ? String(edit.count) : ''; pad.kg = edit.kg != null ? String(edit.kg) : ''; if (!pad.count && pad.kg) pad.unit = 'kg'; }
-    $('padTitle').textContent = edit ? 'Edit mark - ' + Y.fmtLocal(edit.ts).slice(11) : 'Count / bin weight';
+    $('padTitle').textContent = edit ? 'Edit mark - ' + Y.fmtLocal(edit.ts).slice(11) : 'Ground count / weight';
     $('padRate').classList.toggle('hidden', !edit); $('padDelete').classList.toggle('hidden', !edit);
     if (edit) { $('padRate').innerHTML = Y.RATINGS.map(function (r) { return '<button type="button" data-r="' + r.id + '" style="--c:' + r.color + '">' + (r.v + 1) + ' ' + r.short + '</button>'; }).join('') + '<label class="pr-row">Row <input id="padRow" inputmode="numeric" value="' + (edit.row || '') + '"></label>'; }
     $('pad').classList.remove('hidden'); renderPad();
@@ -212,6 +218,7 @@
       var rw = $('padRow'); if (rw) m.row = rw.value.trim();
       if (m.rating && m.interpolated) { delete m.interpolated; m.estimate = Y.rating15(m.rating); }
       else if (m.estimate != null && m.rating) m.estimate = Y.rating15(m.rating);
+      if (m.rating && m.estKgHa == null) m.dropTHa = Y.thaFromRating(Y.rating15(m.rating));
       refill(); save(); queue(m); render(); $('pad').classList.add('hidden'); toast('Mark updated'); return;
     }
     if (c == null && w == null) { toast('Enter a nut count or a weight'); return; }
@@ -235,6 +242,7 @@
     var cm = curMarks(), s = Y.summary(cm);
     $('nmarks').textContent = cm.length + ' marks';
     Y.RATINGS.forEach(function (r) { var e = $('n' + r.id.charAt(0).toUpperCase() + r.id.slice(1)); if (e) e.textContent = s.byRating[r.id] || ''; });
+    renderDropLine(cm);
     if (view === 'sum') renderSum();
     if (view === 'map' && mapView) mapView.update(scopeData());
   }
@@ -254,11 +262,15 @@
   function renderSum() {
     var d = scopeData(), s = Y.summary(d.marks);
     var h = '<div class="sum-grid">' + Y.RATINGS.map(function (r) { return '<div class="sg" style="--c:' + r.color + '"><b>' + s.byRating[r.id] + '</b><span>' + r.label + '</span></div>'; }).join('') + '</div>';
+    var drop = Y.dropSummary(d.marks, { areaHa: areaHa(), expectedTHa: expectedTHa() });
     h += '<div class="sum-rows">' +
-      row('Marks', s.n) + row('Average rating (1-5)', s.avgRating != null ? (s.avgRating + 1).toFixed(2) : '-') +
-      row('10-tree estimates', s.estimates + (s.interpolated ? ' (+' + s.interpolated + ' skipped, interpolated)' : '')) +
-      row('Nut counts', s.counts ? s.counts + ' (total ' + s.totalCount + ', avg ' + s.avgCount + ')' : '-') +
-      row('Bins / bags weighed', s.weighed || '-') + row('Total weight', s.weighed ? s.totalKg + ' kg' : '-') + row('Average weight', s.avgKg != null ? s.avgKg + ' kg' : '-') +
+      row('Marks', s.n) + row('Average drop rating (1-5)', s.avgRating != null ? (s.avgRating + 1).toFixed(2) : '-') +
+      row('Dropped yield', drop.tHa != null ? drop.tHa + ' t/ha NIS (' + drop.n + ' marks)' : '-') +
+      row('Dropped on the block', drop.tonnes != null ? drop.tonnes + ' t NIS on ' + drop.areaHa + ' ha' : 'Set block area (ha) in Menu') +
+      row('Yield loss', drop.lossPct != null ? drop.lossPct + '% of ' + drop.expectedTHa + ' t/ha expected' : 'Set expected yield in Menu') +
+      row('10-tree drop ratings', s.estimates + (s.interpolated ? ' (+' + s.interpolated + ' skipped, interpolated)' : '')) +
+      row('Ground nut counts', s.counts ? s.counts + ' (total ' + s.totalCount + ', avg ' + s.avgCount + ')' : '-') +
+      row('Weights recorded', s.weighed || '-') + row('Total weight', s.weighed ? s.totalKg + ' kg' : '-') + row('Average weight', s.avgKg != null ? s.avgKg + ' kg' : '-') +
       '</div>';
     if (window.Upload) h += upLine();
     $('sumBody').innerHTML = h;
@@ -272,6 +284,15 @@
     }).join('') + (ms.length > 300 ? '<li class="more dim">+' + (ms.length - 300) + ' older marks (export to see all)</li>' : '');
   }
   function row(a, b) { return '<div class="sr"><span>' + a + '</span><b>' + b + '</b></div>'; }
+  function renderDropLine(marks) {
+    var el = $('dropLine'); if (!el) return;
+    var s = Y.dropSummary(marks || [], { areaHa: areaHa(), expectedTHa: expectedTHa() });
+    if (s.tHa == null) { el.textContent = '1 Minimal (trace) → 5 Severe (heavy ground drop)'; return; }
+    var bits = ['Dropped ' + s.tHa + ' t/ha NIS'];
+    if (s.tonnes != null) bits.push(s.tonnes + ' t on ' + s.areaHa + ' ha');
+    if (s.lossPct != null) bits.push(s.lossPct + '% of ' + s.expectedTHa + ' t/ha');
+    el.textContent = bits.join(' · ');
+  }
   // upload / sync status: queue count, last response's matched block counts and how many marks fell outside a block
   function upLine() { return '<div id="sumUp" class="dim small-txt up-line">' + esc(window.Upload.statusText()) + '</div>'; }
   function upMenu() { var u = window.Upload && window.Upload.status(); if (!u) return; $('upStatus').textContent = window.Upload.statusText() + ' · Device ID ' + u.deviceId; }
@@ -304,12 +325,13 @@
   function shareFile(name, text, type) {
     var file = null; try { file = new File([text], name, { type: type }); } catch (e) {}
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      return navigator.share({ files: [file], title: name, text: "Mac's Yield Marker export" }).catch(function (e) { if (e && e.name !== 'AbortError') download(name, text, type); });
+      return navigator.share({ files: [file], title: name, text: "Mac's Nut Drop Marker export" }).catch(function (e) { if (e && e.name !== 'AbortError') download(name, text, type); });
     }
     download(name, text, type); toast('Saved ' + name);
   }
-  function exportKml() { var d = scopeDataForExport(); if (!d.marks.length) { toast('No marks to export'); return; } shareFile('yield-' + fileTag() + stamp() + '.kml', Y.buildKml(d, { name: "Mac's Yield Marker " + stamp() }), 'application/vnd.google-earth.kml+xml'); }
-  function exportCsv() { var d = scopeDataForExport(); if (!d.marks.length) { toast('No marks to export'); return; } shareFile('yield-' + fileTag() + stamp() + '.csv', Y.buildCsv(d), 'text/csv'); }
+  function withFigs(d) { d.expectedTHa = expectedTHa(); d.areaHa = areaHa(); return d; }
+  function exportKml() { var d = withFigs(scopeDataForExport()); if (!d.marks.length) { toast('No marks to export'); return; } shareFile('ndm_' + fileTag() + stamp() + '.kml', Y.buildKml(d, { name: "Mac's Nut Drop Marker " + stamp() }), 'application/vnd.google-earth.kml+xml'); }
+  function exportCsv() { var d = withFigs(scopeDataForExport()); if (!d.marks.length) { toast('No marks to export'); return; } shareFile('ndm_' + fileTag() + stamp() + '.csv', Y.buildCsv(d), 'text/csv'); }
   function fileTag() { return state.block ? state.block.replace(/[^\w-]+/g, '_') + '-' : ''; }
   function scopeDataForExport() { if (view === 'sum' || view === 'map') return scopeData(); fillScope(); return scopeData(); }
   function importText(text, name) {
@@ -372,17 +394,23 @@
   $('importFile').onchange = function () { var f = this.files[0]; if (!f) return; f.text().then(function (t) { importText(t, f.name); }); this.value = ''; $('sheet').classList.add('hidden'); };
   // menu + settings
   $('menuBtn').onclick = function () { $('setSpacing').value = spacing(); $('setEvery').value = every(); $('setFarm').value = state.settings.farm || ''; $('setSound').checked = !!state.settings.sound;
+    if ($('setRowSp')) $('setRowSp').value = rowSpacing();
+    if ($('setArea')) $('setArea').value = areaHa() || '';
+    if ($('setExpected')) $('setExpected').value = expectedTHa() || '';
     upMenu(); $('sheet').classList.remove('hidden'); };
   $('closeSheet').onclick = function () { $('sheet').classList.add('hidden'); };
   $('mSum').onclick = function () { $('sheet').classList.add('hidden'); setView('sum'); };
-  $('setSpacing').onchange = function () { var v = +this.value; if (v > 0) { state.settings.spacing[state.block || '_'] = v; save(); renderTrees(); } };
+  $('setSpacing').onchange = function () { var v = +this.value; if (v > 0) { state.settings.spacing[blockKey()] = v; save(); renderTrees(); } };
+  if ($('setRowSp')) $('setRowSp').onchange = function () { var v = +this.value; if (v > 0) { state.settings.rowSp = v; save(); } };
+  if ($('setArea')) $('setArea').onchange = function () { setArea(this.value === '' ? 0 : +this.value); };
+  if ($('setExpected')) $('setExpected').onchange = function () { setExpected(this.value === '' ? 0 : +this.value); };
   $('setEvery').onchange = function () { var v = Math.max(0, Math.round(+this.value || 0)); state.settings.every = v; save(); renderTrees(); };
   $('setFarm').oninput = function () { state.settings.farm = this.value.trim(); save(); };
   $('setSound').onchange = function () { state.settings.sound = this.checked; save(); };
   $('clearBtn').onclick = function () { if (!state.marks.length) return; if (confirm('Delete ALL ' + state.marks.length + ' marks on this phone? Export first!')) { state.marks = []; state.track = []; save(); render(); toast('All marks deleted'); } };
 
   window.App = { state: function () { return state; }, addMark: addMark, rate: rate, setView: setView, setTrees: setTrees, setRow: setRow, openEst: openEst, closeEst: closeEst,
-    importText: importText, exportKml: exportKml, exportCsv: exportCsv, lastPos: function () { return lastPos; }, spacing: spacing, toast: toast, beep: beep, vib: vib, map: function () { return mapView; },
+    importText: importText, exportKml: exportKml, exportCsv: exportCsv, lastPos: function () { return lastPos; }, spacing: spacing, rowSpacing: rowSpacing, areaHa: areaHa, expectedTHa: expectedTHa, setArea: setArea, setExpected: setExpected, toast: toast, beep: beep, vib: vib, map: function () { return mapView; },
     running: function () { return running; }, save: save, render: render, refill: refill };
 
   // the upload queue announces a finished flush so the status area is live

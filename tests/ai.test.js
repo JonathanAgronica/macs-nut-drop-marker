@@ -190,12 +190,14 @@ function jpegDims(b) {
   assert.ok(c0.bytes <= 8 * 1024 * 1024, 'body under 8 MB: ' + c0.bytes);
   assert.equal(Math.max(c0.dims.w, c0.dims.h), 1600, 'posted JPEG long edge is 1600 px, got ' + c0.dims.w + 'x' + c0.dims.h);
   assert.ok(Math.abs(c0.dims.w / c0.dims.h - 1280 / 1707) < 0.02, 'aspect kept: ' + c0.dims.w + 'x' + c0.dims.h);
-  ['deviceId', 'sessionId', 'block', 'variety', 'row', 'treeFrom', 'treeTo', 'coverPct', 'rowSp', 'treeSp', 'nisG'].forEach(k => assert.ok(k in c0.fields, 'meta field ' + k));
+  ['deviceId', 'sessionId', 'block', 'variety', 'row', 'treeFrom', 'treeTo', 'areaM2', 'mode', 'context', 'rowSp', 'treeSp', 'nisG'].forEach(k => assert.ok(k in c0.fields, 'meta field ' + k));
   assert.match(c0.fields.deviceId, /^[0-9a-f-]{36}$/);
   assert.equal(c0.fields.block, 'Block 7'); assert.equal(c0.fields.variety, 'A16'); assert.equal(c0.fields.treeFrom, '7'); assert.equal(c0.fields.treeTo, '7');
-  assert.equal(c0.fields.coverPct, '10'); assert.equal(c0.fields.rowSp, '8'); assert.ok(+c0.fields.treeSp > 0); assert.equal(c0.fields.nisG, '7.5');
+  assert.equal(c0.fields.mode, 'ground-nuts'); assert.equal(c0.fields.context, 'nut-drop'); assert.equal(c0.fields.areaM2, '1');
+  assert.ok(!('coverPct' in c0.fields), 'canopy coverPct is not sent for a ground count');
+  assert.equal(c0.fields.rowSp, '8'); assert.ok(+c0.fields.treeSp > 0); assert.equal(c0.fields.nisG, '7.5');
   assert.ok(c0.imgBytes > 40000, 'a real JPEG, not an empty blob: ' + c0.imgBytes + ' B');
-  ok(`downscale: 1280x1707 phone photo posted as a ${c0.dims.w}x${c0.dims.h} JPEG (${Math.round(c0.imgBytes / 1024)} kB, body ${Math.round(c0.bytes / 1024)} kB) with deviceId/session/block/variety/row/trees/coverPct/spacings/nisG`);
+  ok(`downscale: 1280x1707 phone photo posted as a ${c0.dims.w}x${c0.dims.h} JPEG (${Math.round(c0.imgBytes / 1024)} kB, body ${Math.round(c0.bytes / 1024)} kB) with deviceId/session/block/variety/row/trees/areaM2/mode=ground-nuts/spacings/nisG`);
 
   // ---- the result: overlay drawn, count + confidence + model + note, both counts side by side ----
   const res = await page.evaluate(() => {
@@ -407,7 +409,7 @@ function jpegDims(b) {
   await page.evaluate(() => { const c = document.getElementById('phAiDontShow'); c.checked = true; document.getElementById('phAiDismiss').click(); });
   assert.ok(await page.evaluate(() => document.getElementById('phAiCost').classList.contains('hidden')), 'notice hidden after "Got it"');
   assert.ok(await page.evaluate(() => YM_CONFIG && window.AICount.noticeSeen()), 'remembered on this phone');
-  const reloaded = await page.evaluate(() => localStorage.getItem('myl-ai-notice-v1'));
+  const reloaded = await page.evaluate(() => localStorage.getItem('ndm-ai-notice-v1'));
   assert.equal(reloaded, 'true');
   ok('cost notice dismissed with "don\'t show again" and remembered (localStorage on this phone)');
 
