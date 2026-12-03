@@ -404,6 +404,18 @@
   // sitting in grass. The old-shell top-hat is a separable square of the same reach as the tuned disk: on the
   // orchard photos it keeps the same shells and stays fast enough for a phone.
   var WORK = 2000, GROUND_THR = 22;
+  // Default OpenCV HSV / top-hat gates. training.js may replace these with a clamped orchard profile (setGroundCalib).
+  var GROUND_LIMITS = {
+    fresh: { hLo: 28, hHi: 50, sMin: 85, vLo: 60, vHi: 215 },
+    old: { sMax: 60, vMin: 110, th: 28 }
+  };
+  var activeCalib = null;
+  function numOr(v, d) { v = +v; return isFinite(v) ? v : d; }
+  function setGroundCalib(b) { activeCalib = (b && b.fresh && b.old) ? b : null; }
+  function groundLimits() {
+    if (!activeCalib) return GROUND_LIMITS;
+    return { fresh: activeCalib.fresh, old: activeCalib.old, taps: activeCalib.taps | 0 };
+  }
   var SDIV = new Int32Array(256), HDIV = new Int32Array(256), LIN = new Float32Array(256), CHORD = [];
   (function () {
     var i, c;
@@ -677,6 +689,14 @@
     var circF = clamp(0.62 + circB, 0.05, 0.98), circO = clamp(0.60 + circB, 0.05, 0.98), solMin = clamp(0.85 + solB, 0.5, 0.99);
     var rF = Math.max(1, Math.round(3 * scale)), rOpenO = Math.max(1, Math.round(4 * scale)), rCloseO = Math.max(1, Math.round(2 * scale));
     var topRad = Math.max(1, Math.round(24 * scale)), vegRad = Math.max(1, Math.round(60 * scale));
+    // No profile: the literals below are the orchard tune. A learned profile only moves them inside training.js's clamp.
+    var L = (opts && opts.calib) || activeCalib;
+    var hLo = 28, hHi = 50, sMin = 85, vLo = 60, vHi = 215, sMaxO = 60, vMinO = 110, thMin = 28;
+    if (L && L.fresh && L.old) {
+      hLo = numOr(L.fresh.hLo, 28); hHi = numOr(L.fresh.hHi, 50); sMin = numOr(L.fresh.sMin, 85);
+      vLo = numOr(L.fresh.vLo, 60); vHi = numOr(L.fresh.vHi, 215);
+      sMaxO = numOr(L.old.sMax, 60); vMinO = numOr(L.old.vMin, 110); thMin = numOr(L.old.th, 28);
+    }
     var n = w * h, gray = new Uint8Array(n), freshM = new Uint8Array(n), pre = new Uint8Array(n), veg = new Uint8Array(n);
     var i, j, r8, g8, b8, v, vmin, diff, vr, vg, hue, sat, H, S, V8, aStar, bStar, fx, fy, fz, X, Y, Z, R, G, B;
     for (i = 0; i < n; i++) {
@@ -691,9 +711,9 @@
       hue = diff ? (hue * HDIV[diff] + 2048) >> 12 : 0;
       if (hue < 0) hue += 180;
       H = hue; S = sat; V8 = v;
-      if (H >= 28 && H <= 50 && S >= 85 && V8 >= 60 && V8 <= 215) freshM[i] = 1;
+      if (H >= hLo && H <= hHi && S >= sMin && V8 >= vLo && V8 <= vHi) freshM[i] = 1;
       if (H >= 30 && H <= 75 && S >= 70 && V8 >= 50) veg[i] = 1;
-      if (S <= 60 && V8 >= 110) {
+      if (S <= sMaxO && V8 >= vMinO) {
         R = LIN[r8]; G = LIN[g8]; B = LIN[b8];
         X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
         Y = R * 0.2126 + G * 0.7152 + B * 0.0722;
@@ -707,7 +727,7 @@
     }
     freshM = diskClose(diskOpen(freshM, w, h, rF), w, h, rF);
     var th = squareTophat(gray, w, h, topRad), oldM = new Uint8Array(n);
-    for (i = 0; i < n; i++) if (pre[i] && th[i] >= 28) oldM[i] = 1;
+    for (i = 0; i < n; i++) if (pre[i] && th[i] >= thMin) oldM[i] = 1;
     oldM = diskClose(diskOpen(oldM, w, h, rOpenO), w, h, rCloseO);
     var fresh = blobs(freshM, w, h, aminF, amaxF, circF, solMin, 1.7, 'fresh');
     var old = blobs(oldM, w, h, aminO, amaxO, circO, solMin, 1.7, 'old');
@@ -734,11 +754,13 @@
     var nf = 0, no = 0;
     nuts.forEach(function (c) { if (c.kind === 'old') no++; else nf++; delete c.id; delete c.lab; });
     return { nuts: nuts, fresh: nuts.filter(function (c) { return c.kind === 'fresh'; }), old: nuts.filter(function (c) { return c.kind === 'old'; }),
-      mask: mask, score: null, stats: { fresh: nf, old: no, candidates: nf + no, ms: Date.now() - t0, scale: Math.round(scale * 1000) / 1000, vegMax: Math.round(vegMax * 1000) / 1000 } };
+      mask: mask, score: null, stats: { fresh: nf, old: no, candidates: nf + no, ms: Date.now() - t0, scale: Math.round(scale * 1000) / 1000, vegMax: Math.round(vegMax * 1000) / 1000,
+        limits: { hLo: hLo, hHi: hHi, sMin: sMin, vLo: vLo, vHi: vHi, sMax: sMaxO, vMin: vMinO, th: thMin } } };
   }
 
   var api = { detect: detect, detectFast: detectFast, detectGround: detectGround, scoreMap: scoreMap, enhance: enhance, rgb2hsv: rgb2hsv, srgb2lab: srgb2lab, otsu: otsu,
     dropEstimate: dropEstimate, yieldEstimate: yieldEstimate, migratePhotoSettings: migratePhotoSettings, ratingFromTHa: ratingFromTHa, T_BANDS: DROP_BANDS, DROP_BANDS: DROP_BANDS,
-    FILTERS: FILTERS, DEFAULTS: DEFAULTS, adaptiveCut: adaptiveCut, WORK: WORK, GROUND_THR: GROUND_THR };
+    FILTERS: FILTERS, DEFAULTS: DEFAULTS, adaptiveCut: adaptiveCut, WORK: WORK, GROUND_THR: GROUND_THR,
+    GROUND_LIMITS: GROUND_LIMITS, setGroundCalib: setGroundCalib, groundLimits: groundLimits };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PhotoCount = api;
 })(typeof self !== 'undefined' ? self : this);

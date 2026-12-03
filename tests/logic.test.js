@@ -170,7 +170,8 @@ t('old untouched 1 m² settings migrate to 2 m² and a 3 m drop strip', () => {
   assert.equal(asString.areaM2, 2);
   assert.equal(PC.migratePhotoSettings(null), null);
   const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8');
-  assert.ok(sw.includes("const CACHE = 'macs-nut-drop-marker-v4'"), 'service worker cache bumped to v4');
+  assert.ok(sw.includes("const CACHE = 'macs-nut-drop-marker-v5'"), 'service worker cache bumped to v5');
+  assert.ok(sw.includes('./training.js'), 'precache lists the training helper');
   assert.ok(!sw.includes('macs-nut-drop-marker-v3'));
 });
 t('canopy drop width round-trips through KML and CSV', () => {

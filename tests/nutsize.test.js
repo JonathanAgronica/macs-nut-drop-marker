@@ -163,7 +163,7 @@ t('using the modelled grams changes the nut drop estimate, and the upload stays 
   assert.equal(mixBack.nisDiameterMm, 23.5);
   const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
   assert.ok(sw.includes('./nutsize.js') && sw.includes('./data/nut_size_weight_index.json'), 'precache lists the index');
-  assert.ok(sw.includes("const CACHE = 'macs-nut-drop-marker-v4'"), 'cache version is v4');
+  assert.ok(sw.includes("const CACHE = 'macs-nut-drop-marker-v5'"), 'cache version is v5');
 });
 
 console.log('\n' + n + ' size-to-weight checks passed');
