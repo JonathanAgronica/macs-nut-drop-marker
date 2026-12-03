@@ -98,7 +98,7 @@ body.est-open .tabs,body.est-open .adbar{visibility:hidden}
 /* photo */
 .ph-stage{position:sticky;top:0;z-index:5;background:linear-gradient(180deg,#141414f2,#141414f2);padding:6px 0 2px;margin:0 -2px;border-radius:var(--r)}
 .ph-wrap{position:relative;border-radius:var(--r);overflow:hidden;background:#000;border:1px solid var(--line);margin-top:4px;isolation:isolate}
-.ph-wrap canvas{max-height:44vh;width:auto!important;max-width:100%;margin:0 auto;object-fit:contain}
+.ph-wrap canvas{max-height:44vh;width:auto!important;max-width:100%;margin:0 auto;object-fit:contain;touch-action:none}
 .ph-wrap.live canvas{display:none}
 @media (max-height:700px){.ph-wrap canvas{max-height:36vh}}
 .ph-wrap video{display:block;width:100%;height:auto;touch-action:manipulation}
@@ -271,3 +271,19 @@ header .help-fab{width:38px;height:38px}
 .ph-size-ex.ok{color:var(--lime)}
 #phSizeUse{margin-top:8px}
 #phSize .ph-out{margin-top:4px}
+
+/* Photo zoom: − / current (tap to reset) / +  sit just under the canvas so badges stay clear */
+.ph-zoom{display:flex;justify-content:center;align-items:center;gap:8px;margin-top:8px}
+.ph-zoom[hidden]{display:none!important}
+.ph-zoom button{min-width:48px;min-height:44px;padding:0 12px;border-radius:14px;background:#141414ee;color:#fff;border:1px solid #ffffff40;font-weight:900;font-size:20px;line-height:1}
+#phZoomReset{min-width:76px;font-size:15px;letter-spacing:.2px;color:var(--orange);font-variant-numeric:tabular-nums}
+
+/* Checked-photo training set + the on-phone colour tune learned from taps */
+.ph-train{margin-top:12px;padding:10px;border-radius:14px;background:#141414cc;border:1px solid #ffffff24}
+.ph-train-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 10px}
+.ph-train-head b{font-size:14px;font-weight:800}
+.ph-calib{font-size:12px;color:var(--lime);font-weight:700}
+.ph-calib:empty{display:none}
+.ph-train .small-txt{margin:4px 0 0;line-height:1.35}
+.ph-train .btn-row{margin-top:8px}
+.ph-train .soft{font-size:13px;min-height:44px;text-align:center}

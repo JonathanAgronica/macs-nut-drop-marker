@@ -11,7 +11,9 @@
      - when the user lets go, one full-resolution pass replaces the preview; taps are ignored while a pass is running
        so a tap can never land twice or race a detection.
      The default count is the two-class ground detector (fresh green husk / old bleached shell). The filter bench
-     is still there for a manual pass. Switching Fresh / Old / Both only changes which circles are drawn. */
+     is still there for a manual pass. Switching Fresh / Old / Both only changes which circles are drawn.
+     The canvas zooms 1×–5× (pinch, wheel, or − / +). Taps are mapped back through that transform, and a drag is
+     never a tap. Checked photos go to IndexedDB (training.js) and each add/remove gently retunes the ground gates. */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); }, PC = window.PhotoCount, Y = window.YM, App = window.App;
@@ -59,6 +61,8 @@
     sizeApplying: false
   };
   var o = load();
+  var view = { z: 1, x: 0, y: 0 };   // zoom 1..5 and pan, both in working-copy pixels (x,y = image point at the top-left)
+  var trainSnap = '';
   st.klass = (o.klass === 'old' || o.klass === 'both') ? o.klass : 'fresh';
   function defaults() {
     return { filter: 'brown', enhance: false, thr: 22, minR: 8, maxR: 70, round: 28, smooth: 28, topN: 0,
@@ -135,12 +139,14 @@
     st.W = work.w; st.H = work.h; st.px = work.px;
     var pv = drawTo(src, PREVIEW); st.pw = pv.w; st.ph = pv.h; st.ppx = pv.px;
     st.auto = []; st.added = []; st.removed = {}; st.mask = null;
+    view.z = 1; view.x = 0; view.y = 0; trainSnap = '';
     clearAi();
     // a retaken photo must not leave the previous ImageBitmap (a full-size camera frame) alive
     if (prev && prev !== src && prev.close) { try { prev.close(); } catch (e) {} }
     var t = st.tag || {};
     $('phWrap').classList.remove('empty');
     $('phTag').textContent = (t.pos ? 'GPS ' + t.pos.lat.toFixed(5) + ', ' + t.pos.lon.toFixed(5) + ' (±' + Math.round(t.pos.acc) + ' m)' : 'No GPS fix - press START on the Mark tab to tag photos') + ' · row ' + (t.row || '-') + ' · tree ' + (t.tree || '-');
+    renderZoom();
     draw();               // paint the original straight away so the screen never sits blank
     analyse(true);        // then detect at full working size
   }
@@ -428,7 +434,8 @@
       if (dim) ctx.globalAlpha = 0.55;
       st.aiDets.forEach(function (n, i) {
         if (st.aiRemoved[i]) return;
-        ctx.setLineDash([6, 5]); circ(ctx, { x: n.x * sx, y: n.y * sy, r: n.r * sx }, '#c77dff', lw);
+        var zDash = view.z > 0 ? view.z : 1;
+        ctx.setLineDash([6 / zDash, 5 / zDash]); circ(ctx, { x: n.x * sx, y: n.y * sy, r: n.r * sx }, '#c77dff', lw);
       });
       ctx.setLineDash([]);
       st.aiAdded.forEach(function (n) { circ(ctx, { x: n.x * sx, y: n.y * sy, r: n.r * sx }, '#e0aaff', lw); });
@@ -453,8 +460,12 @@
     if (c.width !== bw || c.height !== bh) { c.width = bw; c.height = bh; }
     else ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, bw, bh);
-    ctx.setTransform(q, 0, 0, q, 0, 0);
-    var lw = Math.max(1.4, st.W / 320), N = activeCount();
+    // Zoom/pan in working-copy pixels. Stroke widths are divided by zoom so a 4× view stays a crisp ring, not a blob.
+    var z = view.z > 0 ? view.z : 1;
+    var qz = q * z;
+    ctx.setTransform(qz, 0, 0, qz, -view.x * qz, -view.y * qz);
+    var lw = Math.max(1.4, st.W / 320) / z, N = activeCount();
+    st.lw = lw;
     if (st.view === 'original') {
       paintImage(ctx, st.W, st.H);
       drawMarkup(ctx, lw);
@@ -466,11 +477,12 @@
         paintImage(ctx, st.W, st.H); drawMarkup(ctx, lw);             // right of the handle: original
         ctx.restore();
         ctx.save(); ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fillRect(cut - 1, 0, 2, st.H);
-        ctx.font = 'bold ' + Math.round(st.W / 28) + 'px system-ui,sans-serif'; ctx.textBaseline = 'top';
-        ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(8, 8, Math.round(st.W / 7.2), Math.round(st.W / 24));
+        var zLab = view.z > 0 ? view.z : 1;
+        ctx.font = 'bold ' + Math.max(8, Math.round(st.W / 28 / zLab)) + 'px system-ui,sans-serif'; ctx.textBaseline = 'top';
+        ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(8, 8, Math.round(st.W / 7.2 / zLab), Math.round(st.W / 24 / zLab));
         ctx.fillStyle = '#fff'; ctx.fillText('HIGHLIGHT', 14, 11);
         var tw = ctx.measureText('ORIGINAL').width;
-        ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(Math.min(st.W - tw - 20, cut + 8), 8, tw + 12, Math.round(st.W / 24));
+        ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(Math.min(st.W - tw - 20, cut + 8), 8, tw + 12, Math.round(st.W / 24 / zLab));
         ctx.fillStyle = '#fff'; ctx.fillText('ORIGINAL', Math.min(st.W - tw - 14, cut + 14), 11);
         ctx.restore();
       }
@@ -520,10 +532,175 @@
   }
   function treeSp() { var v = +$('phTreeSp').value; return v > 0 ? v : App.spacing(); }
 
+  // ---------- zoom & pan (1×–5×). Screen taps go back through this to working-copy pixels. ----------
+  var ZSTEPS = [1, 1.5, 2, 2.5, 3, 4, 5];
+  function clampZoom(z) { if (!(z > 0) || !isFinite(z)) return 1; if (z < 1) return 1; if (z > 5) return 5; return z; }
+  function clampPan() {
+    if (!(view.z > 1)) { view.z = 1; view.x = 0; view.y = 0; return; }
+    var maxX = st.W * (1 - 1 / view.z), maxY = st.H * (1 - 1 / view.z);
+    if (!(view.x > 0)) view.x = 0; if (view.x > maxX) view.x = maxX;
+    if (!(view.y > 0)) view.y = 0; if (view.y > maxY) view.y = maxY;
+  }
+  function fmtZoom(z) {
+    var r = Math.round((z || 1) * 10) / 10;
+    return (Math.abs(r - Math.round(r)) < 0.001 ? String(Math.round(r)) : r.toFixed(1)) + '×';
+  }
+  function renderZoom() {
+    var bar = $('phZoom'); if (!bar) return;
+    var on = !!(st.lastPhoto && !st.live);
+    bar.hidden = !on;
+    var lab = $('phZoomReset'); if (lab) lab.textContent = fmtZoom(view.z || 1);
+    if (on) bar.setAttribute('data-zoom', String(Math.round((view.z || 1) * 1000) / 1000));
+  }
+  function zoomAt(newZ, ox, oy) {
+    var c = $('phCanvas'); if (!c || !st.W || !st.H) return;
+    var b = c.getBoundingClientRect();
+    var fw = b.width || c.clientWidth || 1, fh = b.height || c.clientHeight || 1;
+    var fx = ox / fw, fy = oy / fh;
+    if (fx < 0) fx = 0; if (fx > 1) fx = 1; if (fy < 0) fy = 0; if (fy > 1) fy = 1;
+    var z0 = view.z > 0 ? view.z : 1;
+    var ix = view.x + fx * st.W / z0, iy = view.y + fy * st.H / z0;
+    view.z = clampZoom(newZ);
+    view.x = ix - fx * st.W / view.z;
+    view.y = iy - fy * st.H / view.z;
+    clampPan(); renderZoom(); draw();
+  }
+  function bumpZoom(dir) {
+    var z = view.z || 1, next = dir > 0 ? 5 : 1, i;
+    if (dir > 0) { for (i = 0; i < ZSTEPS.length; i++) if (ZSTEPS[i] > z + 0.049) { next = ZSTEPS[i]; break; } }
+    else { for (i = ZSTEPS.length - 1; i >= 0; i--) if (ZSTEPS[i] < z - 0.049) { next = ZSTEPS[i]; break; } }
+    var c = $('phCanvas'), b = c.getBoundingClientRect();
+    zoomAt(next, (b.width || c.clientWidth || 1) / 2, (b.height || c.clientHeight || 1) / 2);
+  }
+  function screenToImage(clientX, clientY) {
+    var c = $('phCanvas'); if (!c || !st.W || !st.H) return null;
+    var b = c.getBoundingClientRect(); if (!b.width || !b.height) return null;
+    var z = view.z > 0 ? view.z : 1;
+    return { x: view.x + (clientX - b.left) / b.width * st.W / z, y: view.y + (clientY - b.top) / b.height * st.H / z };
+  }
+  function paintCalib(n) {
+    var el = $('phCalib'); if (!el) return;
+    n = n | 0;
+    el.textContent = n ? ('Tuned from ' + n + (n === 1 ? ' tap' : ' taps')) : '';
+  }
+  function paintTrainCount(n) {
+    var el = $('phTrainN'); if (!el) return;
+    n = n | 0;
+    el.textContent = 'Training set: ' + n + ' checked photo' + (n === 1 ? '' : 's');
+  }
+  function applyStoredCalib() {
+    var T = window.Training; if (!T || !PC || !PC.setGroundCalib) return;
+    try {
+      var b = T.bounds();
+      PC.setGroundCalib(b && b.taps > 0 ? b : null);
+      paintCalib(b ? b.taps : 0);
+    } catch (e) {}
+  }
+  // Sample the circle the user just confirmed or rejected and nudge the bounded orchard profile. The next detection
+  // pass picks it up; a tap itself does not re-run detection.
+  function noteTap(nut, action) {
+    var T = window.Training;
+    if (!T || !st.px || !nut || !(nut.r > 0)) return;
+    try {
+      var s = T.sampleDisc(st.px, st.W, st.H, nut.x, nut.y, nut.r);
+      if (!s) return;
+      var kind = nut.kind === 'old' ? 'old' : (nut.kind === 'fresh' ? 'fresh' : (st.klass === 'old' ? 'old' : 'fresh'));
+      var b = T.learn({ a: action, k: kind, h: s.h, s: s.s, v: s.v, c: s.c });
+      if (PC && PC.setGroundCalib) PC.setGroundCalib(b && b.taps > 0 ? b : null);
+      paintCalib(b ? b.taps : 0);
+    } catch (e) { console.warn('calib', e); }
+  }
+  function labNorm(n, source) {
+    return { x: n.x / st.W, y: n.y / st.H, r: n.r / Math.max(1, st.W), kind: n.kind === 'old' ? 'old' : 'fresh', source: source };
+  }
+  function collectLabels() {
+    var labels = [], rejected = [], autoN = 0, addedN = 0, removedN = 0;
+    if (srcIsAi()) {
+      autoN = (st.aiDets || []).length; addedN = (st.aiAdded || []).length;
+      (st.aiDets || []).forEach(function (n, i) {
+        if (st.aiRemoved[i]) { removedN++; var L = labNorm(n, 'auto'); rejected.push({ x: L.x, y: L.y, r: L.r, kind: L.kind }); }
+        else labels.push(labNorm(n, 'auto'));
+      });
+      (st.aiAdded || []).forEach(function (n) { labels.push(labNorm(n, 'added')); });
+    } else {
+      // The Fresh / Old toggle only changes what is drawn. Every circle the user left in place is a label,
+      // including the class that is hidden right now, so a YOLO export does not teach those nuts as background.
+      autoN = st.auto.length; addedN = st.added.length;
+      st.auto.forEach(function (n, i) {
+        if (st.removed[i]) { removedN++; var L = labNorm(n, 'auto'); rejected.push({ x: L.x, y: L.y, r: L.r, kind: L.kind }); }
+        else labels.push(labNorm(n, 'auto'));
+      });
+      st.added.forEach(function (n) { labels.push(labNorm(n, 'added')); });
+    }
+    return { labels: labels, rejected: rejected, stats: { autoCount: autoN, addedCount: addedN, removedCount: removedN, finalCount: labels.length } };
+  }
+  function trainMeta() {
+    var t = st.tag || {}, s = window.App ? App.state() : {};
+    return {
+      ts: Date.now(),
+      block: t.block || s.block || '', variety: t.variety || s.variety || '',
+      row: t.row != null ? String(t.row) : String(s.row || ''),
+      tree: t.tree != null ? String(t.tree) : ''
+    };
+  }
+  function renderJpeg() {
+    return new Promise(function (res, rej) {
+      try {
+        var longEdge = Math.max(st.W, st.H), s = Math.min(1, 2000 / Math.max(1, longEdge));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(st.W * s)); c.height = Math.max(1, Math.round(st.H * s));
+        c.getContext('2d').drawImage(st.lastPhoto, 0, 0, c.width, c.height);
+        c.toBlob(function (blob) { if (!blob) rej(new Error('jpeg')); else res({ blob: blob, w: c.width, h: c.height }); }, 'image/jpeg', 0.85);
+      } catch (e) { rej(e); }
+    });
+  }
+  // manual = the Save for training button. A successful mark save also calls this (the photo was checked).
+  // The same label snapshot is stored once, so the button and Save as mark do not duplicate each other.
+  function saveTraining(manual) {
+    var T = window.Training;
+    if (!st.lastPhoto) { if (manual && App.toast) App.toast('Take a photo first'); return Promise.resolve(false); }
+    if (!T) return Promise.resolve(false);
+    var packed = collectLabels();
+    var snap = st.gen + ':' + JSON.stringify(packed);
+    if (snap === trainSnap) { if (manual && App.toast) App.toast('This check is already in the training set'); return Promise.resolve(false); }
+    return renderJpeg().then(function (img) {
+      return T.put(Object.assign(trainMeta(), { width: img.w, height: img.h, jpeg: img.blob, labels: packed.labels, rejected: packed.rejected, stats: packed.stats }));
+    }).then(function () { trainSnap = snap; return T.count(); }).then(function (n) {
+      paintTrainCount(n);
+      if (manual && App.toast) App.toast('Saved for training (' + n + ' checked photo' + (n === 1 ? '' : 's') + ')');
+      return true;
+    }).catch(function (e) {
+      console.warn('training save', e);
+      if (manual && App.toast) App.toast('Could not save the training photo');
+      return false;
+    });
+  }
+  function exportTraining() {
+    var T = window.Training; if (!T) return;
+    T.exportZip().then(function (out) {
+      if (!out) { if (App.toast) App.toast('No checked photos yet'); return; }
+      var a = document.createElement('a'), url = URL.createObjectURL(out.blob);
+      a.href = url; a.download = out.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 4000);
+      if (App.toast) App.toast('Training set exported (' + out.count + ' photo' + (out.count === 1 ? '' : 's') + ')');
+    }).catch(function (e) { console.warn('training export', e); if (App.toast) App.toast('Could not export the training set'); });
+  }
+  function clearTraining() {
+    var T = window.Training; if (!T) return;
+    T.clear().then(function () { trainSnap = ''; paintTrainCount(0); if (App.toast) App.toast('Training set cleared'); })
+      .catch(function (e) { console.warn('training clear', e); if (App.toast) App.toast('Could not clear the training set'); });
+  }
+  function resetLearned() {
+    if (window.Training) window.Training.resetCalib();
+    if (PC && PC.setGroundCalib) PC.setGroundCalib(null);
+    paintCalib(0);
+    if (App.toast) App.toast('Learned tuning reset');
+  }
+
   // ---------- taps ----------
-  // One tap = one nut. The canvas click handler is the only entry point (no touchstart+click double fire),
-  // taps are ignored while a detection pass is running, and a short per-point lockout swallows the second
-  // click of a double tap before it can hit a newly drawn circle.
+  // One tap = one nut. A pointer-up with almost no movement is a tap; a drag (or the click that follows a drag)
+  // is not, so panning never adds or removes a nut. Synthetic clicks (tests) still go straight to tapCanvas.
+  // Taps are ignored while a detection pass is running, and a short per-point lockout swallows a double tap.
   // A tap always edits the count that would be saved: the AI list when AI is selected, else the on-phone list.
   // Editing the AI list does not stop the filters: the on-phone pass keeps running underneath, and switching back to
   // "on-phone" keeps whatever that pass last found.
@@ -534,38 +711,47 @@
   }
   function tapCanvas(ev) {
     if (!st.lastPhoto || st.aiBusy) return;
-    if (srcIsAi()) return tapAi(ev);
+    var pt = screenToImage(ev.clientX, ev.clientY); if (!pt) return;
+    if (srcIsAi()) return tapAiAt(pt.x, pt.y);
     if (st.preview || pending || st.busy) return;
-    var c = $('phCanvas'), b = c.getBoundingClientRect(); if (!b.width) return;
-    var x = (ev.clientX - b.left) * st.W / b.width, y = (ev.clientY - b.top) * st.H / b.height;
+    var x = pt.x, y = pt.y;
     var now = Date.now();
     if (now - lastTap.t < 90 && Math.hypot(x - lastTap.x, y - lastTap.y) < Math.max(6, st.W / 60)) return;
     lastTap = { t: now, x: x, y: y };
     var best = -1, bd = 1e9, src = null;
     st.auto.forEach(function (n, i) { if (st.removed[i] || !passKlass(n)) return; var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'a'; } });
     st.added.forEach(function (n, i) { if (!passKlass(n)) return; var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'm'; } });
-    if (src === 'a') st.removed[best] = true; else if (src === 'm') st.added.splice(best, 1);
+    if (src === 'a') { noteTap(st.auto[best], 'remove'); st.removed[best] = true; }
+    else if (src === 'm') { var gone = st.added[best]; st.added.splice(best, 1); noteTap(gone, 'remove'); }
     else {
       var pool = st.auto.filter(function (n, i) { return !st.removed[i] && passKlass(n); });
       var rs = pool.map(function (n) { return n.r; }).sort(function (a, b) { return a - b; });
       var nut = { x: x, y: y, r: rs.length ? rs[rs.length >> 1] : (o.minR + o.maxR) / 2 };
       if (st.mode === 'ground') nut.kind = st.klass === 'old' ? 'old' : 'fresh';
       st.added.push(nut);
+      noteTap(nut, 'add');
     }
     draw();
     renderSrc();
   }
   function tapAi(ev) {
-    var c = $('phCanvas'), b = c.getBoundingClientRect(); if (!b.width) return;
-    var x = (ev.clientX - b.left) * st.W / b.width, y = (ev.clientY - b.top) * st.H / b.height;
+    var pt = screenToImage(ev.clientX, ev.clientY); if (!pt) return;
+    tapAiAt(pt.x, pt.y);
+  }
+  function tapAiAt(x, y) {
     var now = Date.now();
     if (now - lastTap.t < 90 && Math.hypot(x - lastTap.x, y - lastTap.y) < Math.max(6, st.W / 60)) return;
     lastTap = { t: now, x: x, y: y };
     var best = -1, bd = 1e9, src = null;
     st.aiDets.forEach(function (n, i) { if (st.aiRemoved[i]) return; var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'a'; } });
     st.aiAdded.forEach(function (n, i) { var d = Math.hypot(n.x - x, n.y - y); if (d < Math.max(n.r, 8) * 1.3 && d < bd) { bd = d; best = i; src = 'm'; } });
-    if (src === 'a') st.aiRemoved[best] = true; else if (src === 'm') st.aiAdded.splice(best, 1);
-    else st.aiAdded.push({ x: x, y: y, r: medianR(st.aiDets, Math.max(6, st.W / 40)) });
+    if (src === 'a') { noteTap(st.aiDets[best], 'remove'); st.aiRemoved[best] = true; }
+    else if (src === 'm') { var gone = st.aiAdded[best]; st.aiAdded.splice(best, 1); noteTap(gone, 'remove'); }
+    else {
+      var nut = { x: x, y: y, r: medianR(st.aiDets, Math.max(6, st.W / 40)), kind: st.klass === 'old' ? 'old' : 'fresh' };
+      st.aiAdded.push(nut);
+      noteTap(nut, 'add');
+    }
     draw();
     renderAiResult();       // the card is a live readout of the corrected count, not a snapshot of the reply
     calc();
@@ -612,6 +798,7 @@
       $('phShutterRow').hidden = false; $('phLive').classList.add('on');
       var t = s.getVideoTracks()[0]; if (t) t.addEventListener('ended', function () { if (st.stream === s) stopLive(); });
       var p = v.play(); if (p && p.catch) p.catch(function () {});
+      renderZoom();
     }).catch(function (e) {
       st.live = false; $('phShutterRow').hidden = true; $('phLive').classList.remove('on');
       var m = e && (e.name || '') ;
@@ -628,6 +815,7 @@
     if (st.stream) { st.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} }); st.stream = null; }
     var v = $('phVideo'); if (v) { try { v.pause(); } catch (e) {} v.srcObject = null; v.hidden = true; }
     st.live = false; $('phShutterRow').hidden = true; var lb = $('phLive'); if (lb) lb.classList.remove('on');
+    renderZoom();
   }
 
   // ---------- screen lifecycle ----------
@@ -682,7 +870,11 @@
     }
     var m = App.addMark(f, { pos: t.pos || App.lastPos() });
     st.saving = false;
-    if (m) { App.toast('Saved ' + (usingAi ? 'AI' : 'on-phone') + ' ground count: ' + activeCount() + ' nuts, ' + res.e.tHa + ' t/ha dropped (' + Y.RATINGS[res.r - 1].label + ')', 4200); App.beep(900, 90); App.vib(40); }
+    if (m) {
+      App.toast('Saved ' + (usingAi ? 'AI' : 'on-phone') + ' ground count: ' + activeCount() + ' nuts, ' + res.e.tHa + ' t/ha dropped (' + Y.RATINGS[res.r - 1].label + ')', 4200);
+      App.beep(900, 90); App.vib(40);
+      saveTraining(false);   // saving the mark is a check: keep the photo for YOLO training
+    }
     else App.toast('No GPS fix - start GPS on the Mark tab, then save');
   }
 
@@ -714,6 +906,7 @@
     calc();
     syncAi(true);
     fillPresetSelect();
+    renderZoom();
   }
 
   // ---------- nut size calculator (Agronica size-to-weight index) ----------
@@ -833,7 +1026,100 @@
   $('phLive').onclick = function () { if (st.live) stopLive(); else startLive(); };
   $('phShutter').onclick = captureLive;
   $('phCam').onchange = $('phFile').onchange = function () { var f = this.files[0]; this.value = ''; loadFile(f); };
-  $('phCanvas').addEventListener('click', tapCanvas);
+  var ptrs = {}, gest = null, swallowClick = false, swallowTimer = 0;
+  function armSwallow() { swallowClick = true; clearTimeout(swallowTimer); swallowTimer = setTimeout(function () { swallowClick = false; }, 450); }
+  function applyPinch() {
+    var ids = Object.keys(ptrs);
+    if (ids.length < 2 || !gest) return;
+    var a = ptrs[ids[0]], b = ptrs[ids[1]];
+    var dist = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    var cv = $('phCanvas'), rect = cv.getBoundingClientRect();
+    if (!rect.width || !rect.height || !st.W || !st.H) return;
+    var z = clampZoom(gest.z0 * dist / gest.dist0);
+    var fx0 = (gest.mid0.x - rect.left) / rect.width, fy0 = (gest.mid0.y - rect.top) / rect.height;
+    var fx1 = (mx - rect.left) / rect.width, fy1 = (my - rect.top) / rect.height;
+    var ix = gest.x0 + fx0 * st.W / gest.z0, iy = gest.y0 + fy0 * st.H / gest.z0;
+    view.z = z; view.x = ix - fx1 * st.W / z; view.y = iy - fy1 * st.H / z;
+    clampPan(); renderZoom(); draw();
+  }
+  function onPtrDown(ev) {
+    if (!st.lastPhoto) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    ptrs[ev.pointerId] = { x: ev.clientX, y: ev.clientY };
+    try { ev.currentTarget.setPointerCapture(ev.pointerId); } catch (e) {}
+    var ids = Object.keys(ptrs);
+    if (ids.length === 1) {
+      gest = { t: Date.now(), sx: ev.clientX, sy: ev.clientY, lx: ev.clientX, ly: ev.clientY, moved: false, pinch: false, z0: view.z || 1, x0: view.x, y0: view.y };
+    } else if (gest) {
+      var a = ptrs[ids[0]], b = ptrs[ids[1]];
+      gest.pinch = true; gest.moved = true;
+      gest.dist0 = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      gest.mid0 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      gest.z0 = view.z || 1; gest.x0 = view.x; gest.y0 = view.y;
+    }
+    if (ev.pointerType !== 'mouse') ev.preventDefault();
+  }
+  function onPtrMove(ev) {
+    if (!ptrs[ev.pointerId] || !gest) return;
+    ptrs[ev.pointerId].x = ev.clientX; ptrs[ev.pointerId].y = ev.clientY;
+    var ids = Object.keys(ptrs);
+    if (gest.pinch && ids.length >= 2) { applyPinch(); ev.preventDefault(); return; }
+    if (Math.hypot(ev.clientX - gest.sx, ev.clientY - gest.sy) >= 9) gest.moved = true;
+    if (gest.moved && !gest.pinch && (view.z || 1) > 1 && ids.length === 1) {
+      var rect = ev.currentTarget.getBoundingClientRect();
+      if (rect.width && rect.height && st.W && st.H) {
+        view.x -= (ev.clientX - gest.lx) / rect.width * st.W / view.z;
+        view.y -= (ev.clientY - gest.ly) / rect.height * st.H / view.z;
+        clampPan(); draw();
+      }
+      ev.preventDefault();
+    }
+    gest.lx = ev.clientX; gest.ly = ev.clientY;
+  }
+  function onPtrUp(ev) {
+    var had = !!ptrs[ev.pointerId];
+    delete ptrs[ev.pointerId];
+    if (!had || !gest) return;
+    var ids = Object.keys(ptrs);
+    if (ids.length === 1 && gest.pinch) {
+      gest.pinch = false; gest.moved = true;
+      gest.lx = ptrs[ids[0]].x; gest.ly = ptrs[ids[0]].y;
+      return;
+    }
+    if (ids.length > 0) return;
+    var dist = Math.hypot(ev.clientX - gest.sx, ev.clientY - gest.sy);
+    var tap = !gest.pinch && !gest.moved && dist < 9 && (Date.now() - gest.t) <= 500;
+    armSwallow(); gest = null;
+    if (tap) tapCanvas(ev);
+  }
+  function onWheel(ev) {
+    if (!st.lastPhoto) return;
+    ev.preventDefault();
+    var dy = ev.deltaY || 0;
+    if (ev.deltaMode === 1) dy *= 16; else if (ev.deltaMode === 2) dy *= (ev.currentTarget.clientHeight || 400);
+    var factor = Math.exp(-dy * 0.002);
+    if (factor < 0.8) factor = 0.8; if (factor > 1.25) factor = 1.25;
+    var b = ev.currentTarget.getBoundingClientRect();
+    zoomAt((view.z || 1) * factor, ev.clientX - b.left, ev.clientY - b.top);
+  }
+  var cv = $('phCanvas');
+  cv.addEventListener('pointerdown', onPtrDown);
+  cv.addEventListener('pointermove', onPtrMove);
+  cv.addEventListener('pointerup', onPtrUp);
+  cv.addEventListener('pointercancel', onPtrUp);
+  cv.addEventListener('wheel', onWheel, { passive: false });
+  cv.addEventListener('click', function (ev) {
+    if (swallowClick) { swallowClick = false; clearTimeout(swallowTimer); return; }
+    tapCanvas(ev);
+  });
+  if ($('phZoomIn')) $('phZoomIn').onclick = function () { bumpZoom(1); };
+  if ($('phZoomOut')) $('phZoomOut').onclick = function () { bumpZoom(-1); };
+  if ($('phZoomReset')) $('phZoomReset').onclick = function () { view.z = 1; view.x = 0; view.y = 0; renderZoom(); draw(); };
+  if ($('phTrainSave')) $('phTrainSave').onclick = function () { saveTraining(true); };
+  if ($('phTrainExport')) $('phTrainExport').onclick = function () { exportTraining(); };
+  if ($('phTrainClear')) $('phTrainClear').onclick = function () { clearTraining(); };
+  if ($('phCalibReset')) $('phCalibReset').onclick = function () { resetLearned(); };
   [].forEach.call(document.querySelectorAll('.ph-filters [data-f]'), function (b) {
     b.onclick = function () { st.mode = 'bench'; o.filter = b.getAttribute('data-f'); o.preset = ''; saveSet(); syncUi(); st.removed = {}; request(false); };
   });
@@ -948,10 +1234,16 @@
     state: function () { return { W: st.W, H: st.H, pw: st.pw, ph: st.ph, preview: !!st.preview, busy: !!st.busy, live: st.live, gen: st.gen, filter: o.filter, topN: o.topN, mode: st.mode, klass: st.klass, passes: st.passes, work: WORK }; },
     klass: function (v) { if (v) setKlass(v); return st.klass; },
     stopLive: stopLive, tap: tapCanvas,
+    zoom: function () { return { z: view.z, x: view.x, y: view.y, lw: st.lw || 0 }; },
+    resetZoom: function () { view.z = 1; view.x = 0; view.y = 0; renderZoom(); draw(); },
+    screenToImage: screenToImage,
+    added: function () { return st.added.slice(); },
     sizeEstimate: currentSizeEst, openSize: function () { toggleSize(true); }, applySize: applySizeWeight
   };
   // hidden camera controls that a UI test (or a keyboard) can drive
   window.addEventListener('pagehide', stopLive);
+  applyStoredCalib();
+  if (window.Training) window.Training.count().then(paintTrainCount).catch(function () {});
   syncUi();
   if (location.hash === '#photo-live') setTimeout(startLive, 300);
 })();

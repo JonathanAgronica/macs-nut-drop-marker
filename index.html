@@ -143,11 +143,16 @@
         <div id="phWrap" class="ph-wrap empty">
           <canvas id="phCanvas" width="640" height="480"></canvas>
           <video id="phVideo" playsinline muted autoplay hidden></video>
-          <div class="ph-empty">Take a photo of fallen nuts on the ground — soil, mulch or grass. Fresh green husks are circled in lime, old bleached shells in blue. Tap a circle to remove it, tap a nut to add one. Indicative only.</div>
+          <div class="ph-empty">Take a photo of fallen nuts on the ground — soil, mulch or grass. Fresh green husks are circled in lime, old bleached shells in blue. Tap a circle to remove it, tap a nut to add one. Pinch, scroll or use + to zoom in and check a nut in the leaf litter. Indicative only.</div>
           <div class="ph-badge" id="phBadge"><b id="phNBadge">0</b><span id="phBadgeLbl">nuts</span></div>
           <div class="ph-busy hidden" id="phBusy">Analysing</div>
           <div class="ph-busy ai hidden" id="phAiBusy"><i class="spin" aria-hidden="true"></i>Asking AI...</div>
           <div class="ph-ai-badge hidden" id="phAiBadge"><b id="phAiBadgeN">0</b><span>AI nuts</span><em id="phAiBadgeC"></em></div>
+        </div>
+        <div class="ph-zoom" id="phZoom" hidden role="group" aria-label="Zoom">
+          <button id="phZoomOut" type="button" aria-label="Zoom out">−</button>
+          <button id="phZoomReset" type="button" aria-label="Reset zoom">1×</button>
+          <button id="phZoomIn" type="button" aria-label="Zoom in">+</button>
         </div>
         <div id="phShutterRow" class="btn-row one" hidden><button id="phShutter" class="start full" type="button"><span>Capture</span></button></div>
         <div class="seg ph-view" role="tablist" aria-label="View">
@@ -264,6 +269,21 @@
         </div>
         <div id="phOut" class="ph-out"></div>
         <p class="dim small-txt">Indicative only. Nuts in the photo ÷ the ground area you framed (default 2.0 m²) = nuts/m² under the canopy. Only the canopy drop strip is counted (default 3.0 m of the row — 3 m of an 8 m row is 38% of the floor, 3,750 m²/ha). Nuts do not fall on the bare grass inter-row. That strip × tree spacing is one tree’s drop area. Dropped kg/ha and t/ha NIS use the strip. Weigh 100 nuts from the block, or use the Agronica size calculator for grams from the diameter or a processor size band (starts at 7.5 g). Enter the block’s expected yield to see the % drop in yield. Tap to correct the circles before you save.</p>
+        <div class="ph-train" id="phTrain">
+          <div class="ph-train-head">
+            <b id="phTrainN">Training set: 0 checked photos</b>
+            <span id="phCalib" class="ph-calib"></span>
+          </div>
+          <p class="dim small-txt">Checked photos stay on this phone. Export is a YOLO / Roboflow zip. Taps gently tune fresh-green and old-shell colours for this orchard.</p>
+          <div class="btn-row two">
+            <button id="phTrainSave" class="soft" type="button"><span>Save for training</span></button>
+            <button id="phTrainExport" class="soft" type="button"><span>Export training set</span></button>
+          </div>
+          <div class="btn-row two">
+            <button id="phTrainClear" class="soft" type="button"><span>Clear</span></button>
+            <button id="phCalibReset" class="soft" type="button"><span>Reset learned tuning</span></button>
+          </div>
+        </div>
         <button id="phSave" class="start full" type="button"><svg class="ic"><use href="#i-check"/></svg><span>Save as mark</span></button>
       </div>
     </div>
@@ -356,6 +376,7 @@
 <script src="config.js"></script>
 <script src="upload.js"></script>
 <script src="photocount.js"></script>
+<script src="training.js"></script>
 <script src="aicount.js"></script>
 <script src="app.js"></script>
 <script src="nutsize.js"></script>
