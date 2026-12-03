@@ -350,21 +350,49 @@
     if (o.topN > 0 && nuts.length > o.topN) nuts = nuts.slice(0, o.topN);
     return { nuts: nuts, mask: m, score: s, stats: { candidates: cand.length, cut: Math.round(cut * 100) / 100 } };
   }
-  // Ground-sample maths (indicative only).
-  // nuts/m² = count / sample area. Dropped kg/ha NIS = nuts/m² × 10 000 m² × grams / 1000.
-  // kg/tree = that ÷ trees/ha, with trees/ha = 10 000 / (row spacing × tree spacing). Default bay 8 m × 3 m.
+  // Ground-sample maths (indicative only). Nuts fall under the canopy, not on the bare inter-row.
+  // nuts/m² = count / sample area (default 2.0 m², the framed quadrat).
+  // effective drop width = min(canopy drop width, row spacing). Default drop width is 3.0 m.
+  // canopy fraction = effective drop width / row spacing (3 m of an 8 m row = 0.375 = 3,750 m²/ha).
+  // drop area per tree = effective drop width × tree spacing (3 m × 3 m = 9 m²/tree).
+  // nuts/tree = nuts/m² × drop area. kg/tree = nuts/tree × NIS grams / 1000.
+  // trees/ha = 10 000 / (row spacing × tree spacing).
+  // kg/ha = nuts/m² × (10 000 × canopy fraction) × grams / 1000, which equals kg/tree × trees/ha.
+  // t/ha = kg/ha / 1000, shown to 2 decimals.
   // Keep DROP_BANDS in step with yield.js (1 minimal < 0.25 t/ha … 5 severe ≥ 3 t/ha).
   var DROP_BANDS = [0.25, 0.8, 1.6, 3];
+  function fmtM(n) {
+    var t = Math.round(+n * 100) / 100;
+    return t.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  }
   function dropEstimate(count, p) {
     p = p || {};
-    var area = Math.max(0.05, +p.areaM2 || 1);
+    var area = Math.max(0.05, +p.areaM2 > 0 ? +p.areaM2 : 2);
     var rowSp = Math.max(0.5, +p.rowSp || 8), treeSp = Math.max(0.5, +p.treeSp || 3);
+    var drop = +p.dropWidthM > 0 ? +p.dropWidthM : 3;
     var nis = +p.nisG > 0 ? +p.nisG : 7.5, n = Math.max(0, +count || 0);
-    var nutsM2 = n / area, bay = rowSp * treeSp, treesHa = 10000 / bay;
-    var kgHa = nutsM2 * 10000 * nis / 1000, kgTree = kgHa / treesHa, nutsTree = nutsM2 * bay;
+    var eff = Math.min(drop, rowSp), canopyFrac = eff / rowSp;
+    var nutsM2 = n / area, dropArea = eff * treeSp, nutsTree = nutsM2 * dropArea;
+    var kgTree = nutsTree * nis / 1000, bay = rowSp * treeSp, treesHa = 10000 / bay;
+    var kgHa = nutsM2 * (10000 * canopyFrac) * nis / 1000, kgHaR = Math.round(kgHa);
+    var pct = Math.round(canopyFrac * 100);
+    var strip = fmtM(eff) + ' m of ' + fmtM(rowSp) + ' m row (' + pct + '%)';
     return { nutsPerM2: Math.round(nutsM2 * 10) / 10, nutsPerTree: Math.round(nutsTree), kgPerTree: Math.round(kgTree * 100) / 100,
-      treesHa: Math.round(treesHa), kgHa: Math.round(kgHa), tHa: Math.round(kgHa / 100) / 10, areaM2: Math.round(area * 1000) / 1000,
-      rowSp: rowSp, treeSp: treeSp, nisG: nis };
+      treesHa: Math.round(treesHa), kgHa: kgHaR, tHa: Math.round(kgHaR / 10) / 100, areaM2: Math.round(area * 1000) / 1000,
+      rowSp: rowSp, treeSp: treeSp, nisG: nis, dropWidthM: Math.round(drop * 1000) / 1000,
+      effectiveDropWidth: Math.round(eff * 1000) / 1000, canopyFrac: Math.round(canopyFrac * 1000) / 1000,
+      dropAreaPerTree: Math.round(dropArea * 1000) / 1000, dropM2Ha: Math.round(10000 * canopyFrac), strip: strip };
+  }
+  // Phones that saved settings before canopy drop width existed still have the old untouched
+  // default areaM2 of 1 and no dropWidthM. On first load that becomes 2.0 m² and 3.0 m.
+  // A sample area the user actually changed (anything other than 1) is left as they set it.
+  function migratePhotoSettings(a) {
+    if (!a || typeof a !== 'object' || Array.isArray(a)) return a;
+    if (a.dropWidthM == null) {
+      if (+a.areaM2 === 1) a.areaM2 = 2;
+      a.dropWidthM = 3;
+    }
+    return a;
   }
   function yieldEstimate(count, p) { return dropEstimate(count, p); }
   function ratingFromTHa(t) { var r = 1; t = +t; if (!isFinite(t) || t < 0) return 1; for (var i = 0; i < DROP_BANDS.length; i++) if (t >= DROP_BANDS[i]) r = i + 2; return r; }
@@ -710,7 +738,7 @@
   }
 
   var api = { detect: detect, detectFast: detectFast, detectGround: detectGround, scoreMap: scoreMap, enhance: enhance, rgb2hsv: rgb2hsv, srgb2lab: srgb2lab, otsu: otsu,
-    dropEstimate: dropEstimate, yieldEstimate: yieldEstimate, ratingFromTHa: ratingFromTHa, T_BANDS: DROP_BANDS, DROP_BANDS: DROP_BANDS,
+    dropEstimate: dropEstimate, yieldEstimate: yieldEstimate, migratePhotoSettings: migratePhotoSettings, ratingFromTHa: ratingFromTHa, T_BANDS: DROP_BANDS, DROP_BANDS: DROP_BANDS,
     FILTERS: FILTERS, DEFAULTS: DEFAULTS, adaptiveCut: adaptiveCut, WORK: WORK, GROUND_THR: GROUND_THR };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PhotoCount = api;
 })(typeof self !== 'undefined' ? self : this);

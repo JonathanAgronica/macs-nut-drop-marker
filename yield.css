@@ -233,10 +233,10 @@ header .help-fab{width:38px;height:38px}
 
 /* ---------- Agronica nut size calculator ---------- */
 .nis-lab{grid-column:1 / -1}
-.nis-row{display:flex;gap:8px;align-items:stretch}
-.nis-row input{flex:1;min-width:0}
-.nis-row .soft{flex:none;min-height:40px;padding:0 14px;font-size:14px}
-.nis-row .soft.on{background:#ffb40022;border-color:var(--orange);color:var(--orange)}
+.size-calc-btn{grid-column:1 / -1;display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;margin:0;padding:10px 14px;
+  border-radius:14px;border:2px solid var(--orange);background:#ffb40026;color:var(--orange);font-weight:900;font-size:16px;letter-spacing:.2px;line-height:1.2;
+  box-shadow:0 0 0 1px #ffb40033,0 4px 14px #0006}
+.size-calc-btn.on{background:var(--orange);color:var(--ink);border-color:var(--orange)}
 .ph-nis-src{margin:6px 0 0;line-height:1.35}
 .ph-size{margin-top:10px;padding:10px;border-radius:14px;background:#141414ee;border:1px solid #ffb40055}
 .ph-size[hidden]{display:none}

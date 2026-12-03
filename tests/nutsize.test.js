@@ -130,10 +130,12 @@ t('the graph draws the 10% curve, the shell band, optional reference curves and 
 
 t('using the modelled grams changes the nut drop estimate, and the upload stays on the old contract', () => {
   const g = NS.fromDiameter(24).nisG2;
-  const before = PC.dropEstimate(50, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: 7.5 });
-  const after = PC.dropEstimate(50, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: g });
-  assert.equal(before.kgHa, 3750);
-  assert.equal(after.kgHa, Math.round(50 * 10000 * g / 1000));
+  const before = PC.dropEstimate(50, { areaM2: 1, dropWidthM: 3, rowSp: 8, treeSp: 3, nisG: 7.5 });
+  const after = PC.dropEstimate(50, { areaM2: 1, dropWidthM: 3, rowSp: 8, treeSp: 3, nisG: g });
+  const frac = 3 / 8;
+  assert.equal(before.canopyFrac, frac);
+  assert.equal(before.kgHa, Math.round(50 * 10000 * frac * 7.5 / 1000));
+  assert.equal(after.kgHa, Math.round(50 * 10000 * frac * g / 1000));
   assert.notEqual(after.kgHa, before.kgHa);
   assert.notEqual(after.tHa, before.tHa);
   assert.notEqual(after.kgPerTree, before.kgPerTree);
@@ -161,6 +163,7 @@ t('using the modelled grams changes the nut drop estimate, and the upload stays 
   assert.equal(mixBack.nisDiameterMm, 23.5);
   const sw = fs.readFileSync(path.join(__dirname, '..', 'sw.js'), 'utf8');
   assert.ok(sw.includes('./nutsize.js') && sw.includes('./data/nut_size_weight_index.json'), 'precache lists the index');
+  assert.ok(sw.includes("const CACHE = 'macs-nut-drop-marker-v4'"), 'cache version is v4');
 });
 
 console.log('\n' + n + ' size-to-weight checks passed');

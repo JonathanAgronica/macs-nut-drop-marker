@@ -211,18 +211,17 @@
       <div class="card">
         <div class="card-title">Nut drop estimate <span class="est-badge">INDICATIVE</span></div>
         <div class="ph-grid">
-          <label>Ground sample (m²)<input id="phArea" type="number" inputmode="decimal" min="0.05" max="80" step="0.1" value="1"></label>
+          <label>Ground sample (m²)<input id="phArea" type="number" inputmode="decimal" min="0.05" max="80" step="0.1" value="2"></label>
           <label class="nis-lab">NIS nut weight (g)
-            <span class="nis-row">
-              <input id="phNis" type="number" inputmode="decimal" min="1" max="20" step="0.01" value="7.5" aria-describedby="phNisSrc">
-              <button id="phSizeBtn" class="soft small" type="button" aria-expanded="false" aria-controls="phSize" title="Estimate NIS weight from nut diameter">Size</button>
-            </span>
+            <input id="phNis" type="number" inputmode="decimal" min="1" max="20" step="0.01" value="7.5" aria-describedby="phNisSrc">
           </label>
+          <button id="phSizeBtn" class="size-calc-btn" type="button" aria-expanded="false" aria-controls="phSize" title="Estimate NIS grams from nut diameter, a size band, or a mix">Agronica size calculator</button>
           <label>Row spacing (m)<input id="phRowSp" type="number" inputmode="decimal" min="1" max="20" step="0.1" value="8"></label>
           <label>Tree spacing (m)<input id="phTreeSp" type="number" inputmode="decimal" min="0.5" max="30" step="0.1" value="3"></label>
+          <label>Canopy drop width (m)<input id="phDropW" type="number" inputmode="decimal" min="0.1" max="20" step="0.1" value="3"></label>
           <label>Expected yield (t/ha)<input id="phExpected" type="number" inputmode="decimal" min="0" max="20" step="0.1" placeholder="optional"></label>
         </div>
-        <p id="phNisSrc" class="dim small-txt ph-nis-src">Type grams, or open Size to estimate from diameter.</p>
+        <p id="phNisSrc" class="dim small-txt ph-nis-src">Type grams, or open the Agronica size calculator to estimate from diameter.</p>
         <div id="phSize" class="ph-size" hidden>
           <div class="ph-size-head"><b>Nut size calculator</b><span class="dim">Agronica</span></div>
           <div class="seg ph-size-mode" role="tablist" aria-label="How to enter nut size">
@@ -264,7 +263,7 @@
           <p class="dim small-txt">10% moisture, the Australian industry payment basis. The shaded band is thin shell (A4/A16) to thicker shell (Ikaika). Outside 20–28 mm the curve is extrapolated. Typing grams yourself still overrides this.</p>
         </div>
         <div id="phOut" class="ph-out"></div>
-        <p class="dim small-txt">Indicative only. Nuts in the photo ÷ the ground area you framed (a 1 m² quadrat, the under-tree drop zone, or a ground frame) = nuts/m². That scales to dropped kg/ha and t/ha NIS, and to kg/tree using the block spacing (default 8 m × 3 m). Weigh 100 nuts from the block, or use Size to estimate grams from the diameter or a processor size band (starts at 7.5 g). Enter the block’s expected yield to see the % drop in yield. Tap to correct the circles before you save.</p>
+        <p class="dim small-txt">Indicative only. Nuts in the photo ÷ the ground area you framed (default 2.0 m²) = nuts/m² under the canopy. Only the canopy drop strip is counted (default 3.0 m of the row — 3 m of an 8 m row is 38% of the floor, 3,750 m²/ha). Nuts do not fall on the bare grass inter-row. That strip × tree spacing is one tree’s drop area. Dropped kg/ha and t/ha NIS use the strip. Weigh 100 nuts from the block, or use the Agronica size calculator for grams from the diameter or a processor size band (starts at 7.5 g). Enter the block’s expected yield to see the % drop in yield. Tap to correct the circles before you save.</p>
         <button id="phSave" class="start full" type="button"><svg class="ic"><use href="#i-check"/></svg><span>Save as mark</span></button>
       </div>
     </div>
