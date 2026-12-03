@@ -157,16 +157,16 @@
         </div>
         <div class="field ph-swipe" id="phSwipeRow" hidden><label for="phSwipe">Swipe compare <b id="phSwipeV">50%</b></label><input type="range" id="phSwipe" min="0" max="100" value="50"></div>
         <div class="ph-count"><b id="phN">0</b><span><em id="phNLbl">fresh</em> <small id="phNsub" class="dim">0 fresh · 0 old</small></span></div>
-        <div class="seg ph-class" id="phClass" role="group" aria-label="Which nuts to count">
-          <button type="button" data-k="fresh" class="on" aria-pressed="true">Fresh green</button>
-          <button type="button" data-k="old" aria-pressed="false">Old shells</button>
-          <button type="button" data-k="both" aria-pressed="false">Both</button>
-        </div>
         <div class="ph-src hidden" id="phSrc" role="group" aria-label="Which count to save">
           <button type="button" data-src="phone" class="on" aria-pressed="true">On-phone <b id="phSrcPhone">0</b></button>
           <button type="button" data-src="ai" aria-pressed="false">AI <b id="phSrcAi">0</b></button>
           <small id="phSaving">Saving the on-phone count</small>
         </div>
+      </div>
+      <div class="seg ph-class" id="phClass" role="group" aria-label="Which nuts to count">
+        <button type="button" data-k="fresh" class="on" aria-pressed="true">Fresh green</button>
+        <button type="button" data-k="old" aria-pressed="false">Old shells</button>
+        <button type="button" data-k="both" aria-pressed="false">Both</button>
       </div>
       <div class="card">
         <div class="ph-filters" role="group" aria-label="Filter">
@@ -212,13 +212,59 @@
         <div class="card-title">Nut drop estimate <span class="est-badge">INDICATIVE</span></div>
         <div class="ph-grid">
           <label>Ground sample (m²)<input id="phArea" type="number" inputmode="decimal" min="0.05" max="80" step="0.1" value="1"></label>
-          <label>NIS nut weight (g)<input id="phNis" type="number" inputmode="decimal" min="2" max="20" step="0.1" value="7.5"></label>
+          <label class="nis-lab">NIS nut weight (g)
+            <span class="nis-row">
+              <input id="phNis" type="number" inputmode="decimal" min="1" max="20" step="0.01" value="7.5" aria-describedby="phNisSrc">
+              <button id="phSizeBtn" class="soft small" type="button" aria-expanded="false" aria-controls="phSize" title="Estimate NIS weight from nut diameter">Size</button>
+            </span>
+          </label>
           <label>Row spacing (m)<input id="phRowSp" type="number" inputmode="decimal" min="1" max="20" step="0.1" value="8"></label>
           <label>Tree spacing (m)<input id="phTreeSp" type="number" inputmode="decimal" min="0.5" max="30" step="0.1" value="3"></label>
           <label>Expected yield (t/ha)<input id="phExpected" type="number" inputmode="decimal" min="0" max="20" step="0.1" placeholder="optional"></label>
         </div>
+        <p id="phNisSrc" class="dim small-txt ph-nis-src">Type grams, or open Size to estimate from diameter.</p>
+        <div id="phSize" class="ph-size" hidden>
+          <div class="ph-size-head"><b>Nut size calculator</b><span class="dim">Agronica</span></div>
+          <div class="seg ph-size-mode" role="tablist" aria-label="How to enter nut size">
+            <button type="button" data-mode="diameter" class="on" role="tab" aria-selected="true">Diameter</button>
+            <button type="button" data-mode="band" role="tab" aria-selected="false">Size band</button>
+            <button type="button" data-mode="mix" role="tab" aria-selected="false">Mix</button>
+          </div>
+          <div id="phSizeDiam">
+            <div class="field"><label for="phDiam">Mean nut diameter (mm) <b id="phDiamV">24.0</b></label><input type="range" id="phDiam" min="14" max="32" step="0.1" value="24" aria-valuemin="14" aria-valuemax="32"></div>
+            <label class="ph-diam-n">Diameter (mm)<input id="phDiamN" type="number" inputmode="decimal" min="14" max="32" step="0.1" value="24"></label>
+          </div>
+          <div id="phSizeBands" class="ph-bands" hidden role="group" aria-label="WMO and AMS processor size bands">
+            <button type="button" data-band="18-20">18–20</button>
+            <button type="button" data-band="20-22">20–22</button>
+            <button type="button" data-band="22-24">22–24</button>
+            <button type="button" data-band="24-26">24–26</button>
+            <button type="button" data-band="26+">26+</button>
+          </div>
+          <div id="phSizeMix" hidden>
+            <p class="dim small-txt">Counts or percentages in each band. The result is the count-weighted mean diameter and the average nut weight.</p>
+            <div class="mix-row"><span>18–20 mm</span><input id="phMix18" type="number" inputmode="numeric" min="0" step="1" data-band="18-20" placeholder="0" aria-label="Count or percent, 18 to 20 mm"></div>
+            <div class="mix-row"><span>20–22 mm</span><input id="phMix20" type="number" inputmode="numeric" min="0" step="1" data-band="20-22" placeholder="0" aria-label="Count or percent, 20 to 22 mm"></div>
+            <div class="mix-row"><span>22–24 mm</span><input id="phMix22" type="number" inputmode="numeric" min="0" step="1" data-band="22-24" placeholder="0" aria-label="Count or percent, 22 to 24 mm"></div>
+            <div class="mix-row"><span>24–26 mm</span><input id="phMix24" type="number" inputmode="numeric" min="0" step="1" data-band="24-26" placeholder="0" aria-label="Count or percent, 24 to 26 mm"></div>
+            <div class="mix-row"><span>26+ mm</span><input id="phMix26" type="number" inputmode="numeric" min="0" step="1" data-band="26+" placeholder="0" aria-label="Count or percent, 26 mm and over"></div>
+          </div>
+          <label class="chk ph-size-ref"><input id="phSizeRef" type="checkbox" checked> Show 1.5% moisture and fresh curves</label>
+          <div class="ph-size-graph-title">Nut size-to-weight graph</div>
+          <div id="phSizeChart" class="ph-size-chart"></div>
+          <div class="ph-size-legend" aria-hidden="true">
+            <span><i class="lg-band"></i>Thin–thick shell</span>
+            <span><i class="lg-10"></i>10% moisture</span>
+            <span class="lg-opt"><i class="lg-15"></i>1.5% moisture</span>
+            <span class="lg-opt"><i class="lg-fr"></i>Fresh</span>
+            <span><i class="lg-dot"></i>Your nut</span>
+          </div>
+          <div id="phSizeOut" class="ph-out"></div>
+          <button id="phSizeUse" class="start full" type="button"><svg class="ic"><use href="#i-check"/></svg><span>Use weight</span></button>
+          <p class="dim small-txt">10% moisture, the Australian industry payment basis. The shaded band is thin shell (A4/A16) to thicker shell (Ikaika). Outside 20–28 mm the curve is extrapolated. Typing grams yourself still overrides this.</p>
+        </div>
         <div id="phOut" class="ph-out"></div>
-        <p class="dim small-txt">Indicative only. Nuts in the photo ÷ the ground area you framed (a 1 m² quadrat, the under-tree drop zone, or a ground frame) = nuts/m². That scales to dropped kg/ha and t/ha NIS, and to kg/tree using the block spacing (default 8 m × 3 m). Weigh 100 nuts from the block to set the NIS weight (start at 7.5 g). Enter the block’s expected yield to see the % drop in yield. Tap to correct the circles before you save.</p>
+        <p class="dim small-txt">Indicative only. Nuts in the photo ÷ the ground area you framed (a 1 m² quadrat, the under-tree drop zone, or a ground frame) = nuts/m². That scales to dropped kg/ha and t/ha NIS, and to kg/tree using the block spacing (default 8 m × 3 m). Weigh 100 nuts from the block, or use Size to estimate grams from the diameter or a processor size band (starts at 7.5 g). Enter the block’s expected yield to see the % drop in yield. Tap to correct the circles before you save.</p>
         <button id="phSave" class="start full" type="button"><svg class="ic"><use href="#i-check"/></svg><span>Save as mark</span></button>
       </div>
     </div>
@@ -313,6 +359,7 @@
 <script src="photocount.js"></script>
 <script src="aicount.js"></script>
 <script src="app.js"></script>
+<script src="nutsize.js"></script>
 <script src="photo.js"></script>
 <script src="extras.js"></script>
 </body>
