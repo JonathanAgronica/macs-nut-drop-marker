@@ -277,6 +277,65 @@ t('v4: AI request carries the documented multipart fields and nothing else', () 
   assert.deepEqual(Object.keys(seen2).sort(), ['coverPct', 'deviceId', 'image'].sort());
   assert.equal(AI.EDGE, 1600); assert.equal(AI.EDGE_RETRY, 1200); assert.equal(AI.QUALITY, 0.85);
 });
+// ---------- ground drop: fresh green husk vs old bleached shell, 2000 px working edge ----------
+function disk(px, w, h, cx, cy, rad, col) {
+  const r2 = rad * rad;
+  for (let y = Math.max(0, cy - rad - 1); y <= Math.min(h - 1, cy + rad + 1); y++) {
+    for (let x = Math.max(0, cx - rad - 1); x <= Math.min(w - 1, cx + rad + 1); x++) {
+      if ((x - cx) ** 2 + (y - cy) ** 2 <= r2) { const i = (y * w + x) * 4; px[i] = col[0]; px[i + 1] = col[1]; px[i + 2] = col[2]; px[i + 3] = 255; }
+    }
+  }
+}
+function fill(px, w, h, col) { for (let i = 0; i < w * h; i++) { px[i * 4] = col[0]; px[i * 4 + 1] = col[1]; px[i * 4 + 2] = col[2]; px[i * 4 + 3] = 255; } }
+const DIRT = [110, 90, 70], FRESH = [80, 120, 30], PALE = [180, 175, 170], VEG = [40, 80, 40], YELLOW = [240, 220, 30];
+t('ground: working resolution is 2000 px and the detector returns typed nuts', () => {
+  assert.equal(PC.WORK, 2000);
+  assert.equal(PC.GROUND_THR, 22);
+  const w = 360, h = 260, px = new Uint8ClampedArray(w * h * 4);
+  fill(px, w, h, DIRT);
+  disk(px, w, h, 70, 70, 16, FRESH); disk(px, w, h, 180, 80, 16, FRESH); disk(px, w, h, 280, 64, 16, FRESH);
+  disk(px, w, h, 90, 190, 14, PALE); disk(px, w, h, 220, 200, 14, PALE);
+  const before = Buffer.from(px);
+  const r = PC.detectGround(px, w, h);
+  assert.equal(r.fresh.length, 3, 'fresh ' + r.fresh.length);
+  assert.equal(r.old.length, 2, 'old ' + r.old.length);
+  assert.ok(r.fresh.every(n => n.kind === 'fresh' && n.score > 0.6 && n.r > 8), 'fresh nuts are typed');
+  assert.ok(r.old.every(n => n.kind === 'old' && n.score > 0.5 && n.r >= 7), 'old shells are typed');
+  assert.equal(r.nuts.length, 5);
+  assert.equal(r.stats.fresh, 3); assert.equal(r.stats.old, 2);
+  assert.ok(Buffer.compare(before, Buffer.from(px)) === 0, 'source pixels unchanged');
+  const again = PC.detectGround(px, w, h);
+  assert.equal(again.fresh.length, 3); assert.equal(again.old.length, 2);
+});
+t('ground: grass, yellow leaves and a stricter threshold do not invent nuts', () => {
+  const w = 300, h = 220, px = new Uint8ClampedArray(w * h * 4);
+  fill(px, w, h, VEG);
+  disk(px, w, h, 150, 110, 16, FRESH);
+  const buried = PC.detectGround(px, w, h);
+  assert.equal(buried.fresh.length, 0, 'a husk inside dense vegetation is rejected: ' + buried.fresh.length);
+  assert.equal(buried.old.length, 0);
+  fill(px, w, h, DIRT);
+  disk(px, w, h, 150, 110, 18, YELLOW);
+  const leaf = PC.detectGround(px, w, h);
+  assert.equal(leaf.fresh.length, 0, 'a bright yellow leaf is not a green husk');
+  assert.equal(leaf.old.length, 0, 'a saturated yellow leaf is not a bleached shell');
+  fill(px, w, h, DIRT);
+  disk(px, w, h, 80, 80, 16, FRESH); disk(px, w, h, 200, 140, 14, PALE);
+  const loose = PC.detectGround(px, w, h, { thr: 0 }).nuts.length;
+  const mid = PC.detectGround(px, w, h).nuts.length;
+  const tight = PC.detectGround(px, w, h, { thr: 100 }).nuts.length;
+  assert.equal(mid, 2, 'default threshold finds the husk and the shell: ' + mid);
+  assert.ok(loose >= mid && mid >= tight, 'higher threshold never adds nuts: ' + loose + ' / ' + mid + ' / ' + tight);
+  assert.equal(PC.detectGround(px, w, h, { topN: 1 }).nuts.length, 1, 'topN still caps the ground detector');
+});
+t('ground: a tiny or blank frame does not throw', () => {
+  for (const c of [{ w: 1, h: 1 }, { w: 8, h: 8 }]) {
+    const px = new Uint8ClampedArray(c.w * c.h * 4);
+    const r = PC.detectGround(px, c.w, c.h);
+    assert.ok(Array.isArray(r.nuts) && r.nuts.length < 5);
+    assert.ok(r.nuts.every(n => n.kind === 'fresh' || n.kind === 'old'));
+  }
+});
 t('v4: AI spend counter and the "don\'t show again" flag persist locally', () => {
   AI.resetStats();
   assert.deepEqual(AI.stats().calls, 0); assert.equal(AI.noticeSeen(), false);

@@ -1,5 +1,7 @@
 /* On-device macadamia nut counter + tunable filter bench (pure maths, no canvas, so it runs in Node tests too).
    detect(rgba, w, h, opts) -> { nuts:[{x,y,r,fill}], mask, score, stats }
+   detectGround(rgba, w, h, opts) -> { nuts:[{x,y,r,kind,score,fill}], fresh, old, mask, stats }
+     two-class ground drop (fresh green husk / old bleached shell) tuned at a 2000 px long edge.
    mask(rgba, w, h, opts)   -> Float32Array 0..1 "nut likelihood" (what the Highlight view paints)
    Every filter works in 0..1 pixel scores, so they share one threshold model and one blob/circle stage.
 
@@ -366,8 +368,349 @@
   }
   function yieldEstimate(count, p) { return dropEstimate(count, p); }
   function ratingFromTHa(t) { var r = 1; t = +t; if (!isFinite(t) || t < 0) return 1; for (var i = 0; i < DROP_BANDS.length; i++) if (t >= DROP_BANDS[i]) r = i + 2; return r; }
-  var api = { detect: detect, detectFast: detectFast, scoreMap: scoreMap, enhance: enhance, rgb2hsv: rgb2hsv, srgb2lab: srgb2lab, otsu: otsu,
+
+  // ---------- two-class ground detector (fresh green husk / old bleached shell) ----------
+  // Port of the orchard-tuned OpenCV pipeline. Working resolution is a 2000 px long edge, where a fallen nut is
+  // about 21–24 px across. Colour cuts use OpenCV's 8-bit HSV (H 0–179, S/V 0–255). Shape cuts are the connected
+  // component's contour circularity, solidity and min-area-rect aspect. A local vegetation-density test drops blobs
+  // sitting in grass. The old-shell top-hat is a separable square of the same reach as the tuned disk: on the
+  // orchard photos it keeps the same shells and stays fast enough for a phone.
+  var WORK = 2000, GROUND_THR = 22;
+  var SDIV = new Int32Array(256), HDIV = new Int32Array(256), LIN = new Float32Array(256), CHORD = [];
+  (function () {
+    var i, c;
+    for (i = 1; i < 256; i++) { SDIV[i] = Math.round((255 << 12) / i); HDIV[i] = Math.round((180 << 12) / (6 * i)); }
+    for (i = 0; i < 256; i++) { c = i / 255; LIN[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  })();
+  function chordHalf(r) {
+    var c = CHORD[r]; if (c) return c;
+    c = new Int16Array(2 * r + 1);
+    for (var dy = -r; dy <= r; dy++) { var ins = r * r - dy * dy; c[dy + r] = ins <= 0 ? 0 : Math.round(Math.sqrt(ins)); }
+    CHORD[r] = c; return c;
+  }
+  function extremum1D(src, off, n, rad, dst, dstOff, isMin, q) {
+    var qh = 0, qt = 0, x, nx, v, lo, empty = isMin ? 255 : 0;
+    for (x = 0; x <= rad && x < n; x++) {
+      v = src[off + x];
+      if (isMin) { while (qt > qh && src[off + q[qt - 1]] >= v) qt--; }
+      else { while (qt > qh && src[off + q[qt - 1]] <= v) qt--; }
+      q[qt++] = x;
+    }
+    for (x = 0; x < n; x++) {
+      lo = x - rad;
+      while (qh < qt && q[qh] < lo) qh++;
+      dst[dstOff + x] = qh < qt ? src[off + q[qh]] : empty;
+      nx = x + rad + 1;
+      if (nx < n) {
+        v = src[off + nx];
+        if (isMin) { while (qt > qh && src[off + q[qt - 1]] >= v) qt--; }
+        else { while (qt > qh && src[off + q[qt - 1]] <= v) qt--; }
+        q[qt++] = nx;
+      }
+    }
+  }
+  function extremumH(src, w, h, rad, dst, isMin, q) {
+    for (var y = 0; y < h; y++) extremum1D(src, y * w, w, rad, dst, y * w, isMin, q);
+  }
+  function extremumV(src, w, h, rad, dst, isMin, q) {
+    var empty = isMin ? 255 : 0, x, y, ny, v, lo, qh, qt;
+    for (x = 0; x < w; x++) {
+      qh = 0; qt = 0;
+      for (y = 0; y <= rad && y < h; y++) {
+        v = src[y * w + x];
+        if (isMin) { while (qt > qh && src[q[qt - 1] * w + x] >= v) qt--; }
+        else { while (qt > qh && src[q[qt - 1] * w + x] <= v) qt--; }
+        q[qt++] = y;
+      }
+      for (y = 0; y < h; y++) {
+        lo = y - rad;
+        while (qh < qt && q[qh] < lo) qh++;
+        dst[y * w + x] = qh < qt ? src[q[qh] * w + x] : empty;
+        ny = y + rad + 1;
+        if (ny < h) {
+          v = src[ny * w + x];
+          if (isMin) { while (qt > qh && src[q[qt - 1] * w + x] >= v) qt--; }
+          else { while (qt > qh && src[q[qt - 1] * w + x] <= v) qt--; }
+          q[qt++] = ny;
+        }
+      }
+    }
+  }
+  // Grayscale square opening subtracted from the source: bright compact blobs on a darker floor.
+  function squareTophat(gray, w, h, rad) {
+    var n = w * h, tmp = new Uint8Array(n), opened = new Uint8Array(n), th = new Uint8Array(n);
+    var q = new Int32Array(Math.max(w, h)), i;
+    extremumH(gray, w, h, rad, tmp, true, q); extremumV(tmp, w, h, rad, opened, true, q);
+    extremumH(opened, w, h, rad, tmp, false, q); extremumV(tmp, w, h, rad, opened, false, q);
+    for (i = 0; i < n; i++) th[i] = gray[i] > opened[i] ? gray[i] - opened[i] : 0;
+    return th;
+  }
+  // Binary ellipse morphology. Out-of-frame pixels count as foreground for erosion and background for dilation,
+  // which is what OpenCV's default morphology border does on a 0/1 mask.
+  function diskBin(src, w, h, r, dilate) {
+    var n = w * h, hs = chordHalf(r), out = new Uint8Array(n), y, x, k, yy, half, xa, xb, xx, row, fg = 0;
+    if (dilate) {
+      for (y = 0; y < n; y++) if (src[y]) fg++;
+      // Sparse masks (after an erosion) are cheaper to stamp out from each foreground pixel than to scan.
+      if (fg * (r * 8 + 4) < n) {
+        for (y = 0; y < h; y++) for (x = 0; x < w; x++) if (src[y * w + x]) {
+          for (k = 0; k < hs.length; k++) {
+            yy = y + k - r; if (yy < 0 || yy >= h) continue;
+            half = hs[k]; xa = x - half; if (xa < 0) xa = 0; xb = x + half; if (xb >= w) xb = w - 1;
+            row = yy * w; for (xx = xa; xx <= xb; xx++) out[row + xx] = 1;
+          }
+        }
+        return out;
+      }
+    }
+    var W = w + 1, pref = new Int32Array(h * W), rs, pr, s, ok, nk = hs.length, mid = r;
+    for (y = 0; y < h; y++) { rs = 0; row = y * w; pr = y * W; for (x = 0; x < w; x++) { rs += src[row + x] ? 1 : 0; pref[pr + x + 1] = rs; } }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      if (!dilate && !src[y * w + x]) continue;
+      ok = !dilate;
+      for (k = 0; k < nk; k++) {
+        var kk = k === 0 ? mid : (k % 2 ? mid - ((k + 1) >> 1) : mid + (k >> 1));
+        if (kk < 0 || kk >= nk) continue;
+        yy = y + kk - r; if (yy < 0 || yy >= h) continue;
+        half = hs[kk]; xa = x - half; xb = x + half; if (xa < 0) xa = 0; if (xb >= w) xb = w - 1; if (xb < xa) continue;
+        s = pref[yy * W + xb + 1] - pref[yy * W + xa];
+        if (dilate) { if (s) { ok = true; break; } }
+        else if (s !== xb - xa + 1) { ok = false; break; }
+      }
+      if (ok) out[y * w + x] = 1;
+    }
+    return out;
+  }
+  function diskOpen(m, w, h, r) { return diskBin(diskBin(m, w, h, r, false), w, h, r, true); }
+  function diskClose(m, w, h, r) { return diskBin(diskBin(m, w, h, r, true), w, h, r, false); }
+  // Normalised box mean with OpenCV's BORDER_REFLECT_101, so the vegetation density at the frame edge matches.
+  function blurRef(src, w, h, rad) {
+    var tmp = new Float32Array(w * h), out = new Float32Array(w * h), ksz = rad * 2 + 1, y, x, s, i, xx, p;
+    var pad = new Float32Array(w + ksz);
+    function ref(i0, n) {
+      if (n <= 1) return 0;
+      p = n * 2 - 2; i0 = ((i0 % p) + p) % p; if (i0 >= n) i0 = p - i0; return i0;
+    }
+    for (y = 0; y < h; y++) {
+      for (x = -rad; x < w + rad; x++) pad[x + rad] = src[y * w + (x < 0 || x >= w ? ref(x, w) : x)];
+      s = 0; for (i = 0; i < ksz; i++) s += pad[i];
+      tmp[y * w] = s / ksz;
+      for (x = 1; x < w; x++) { s += pad[x + ksz - 1] - pad[x - 1]; tmp[y * w + x] = s / ksz; }
+    }
+    pad = new Float32Array(h + ksz);
+    for (x = 0; x < w; x++) {
+      for (y = -rad; y < h + rad; y++) pad[y + rad] = tmp[(y < 0 || y >= h ? ref(y, h) : y) * w + x];
+      s = 0; for (i = 0; i < ksz; i++) s += pad[i];
+      out[x] = s / ksz;
+      for (y = 1; y < h; y++) { s += pad[y + ksz - 1] - pad[y - 1]; out[y * w + x] = s / ksz; }
+    }
+    return out;
+  }
+  function traceContour(mask, w, h) {
+    var sx = -1, sy = -1, y, x;
+    for (y = 0; y < h && sx < 0; y++) for (x = 0; x < w; x++) if (mask[y * w + x] && (x === 0 || !mask[y * w + x - 1])) { sx = x; sy = y; break; }
+    if (sx < 0) return null;
+    var NBRX = [1, 1, 0, -1, -1, -1, 0, 1], NBRY = [0, 1, 1, 1, 0, -1, -1, -1];
+    var px = [sx], py = [sy], cx = sx, cy = sy, back = 4, sx2 = 0, sy2 = 0, have = false, guard = 0, limit = w * h * 2 + 8;
+    while (guard++ < limit) {
+      var found = false, nx = 0, ny = 0, nd = 0, k, d, tx, ty;
+      for (k = 1; k <= 8; k++) {
+        d = back - k; if (d < 0) d += 8;
+        tx = cx + NBRX[d]; ty = cy + NBRY[d];
+        if (tx >= 0 && ty >= 0 && tx < w && ty < h && mask[ty * w + tx]) { found = true; nx = tx; ny = ty; nd = d; break; }
+      }
+      if (!found) break;
+      if (!have) { have = true; sx2 = nx; sy2 = ny; }
+      else if (cx === sx && cy === sy && nx === sx2 && ny === sy2) break;
+      else { px.push(cx); py.push(cy); }
+      back = (nd + 4) & 7; cx = nx; cy = ny;
+    }
+    return { x: px, y: py };
+  }
+  function shapeOf(pts) {
+    var xs = pts.x, ys = pts.y, n = xs.length, i, a = 0, p = 0, x1, y1, x2, y2;
+    if (n < 3) return null;
+    for (i = 0; i < n; i++) {
+      x1 = xs[i]; y1 = ys[i]; x2 = xs[(i + 1) % n]; y2 = ys[(i + 1) % n];
+      a += x1 * y2 - x2 * y1; p += Math.hypot(x2 - x1, y2 - y1);
+    }
+    a = Math.abs(a) * 0.5;
+    if (a <= 0 || p <= 0) return null;
+    var order = [], seen = {}, key;
+    for (i = 0; i < n; i++) { key = xs[i] + ',' + ys[i]; if (!seen[key]) { seen[key] = 1; order.push(i); } }
+    order.sort(function (i, j) { return xs[i] - xs[j] || ys[i] - ys[j]; });
+    function cross(o, a, b) { return (xs[a] - xs[o]) * (ys[b] - ys[o]) - (ys[a] - ys[o]) * (xs[b] - xs[o]); }
+    var lower = [], upper = [], pt;
+    for (i = 0; i < order.length; i++) { pt = order[i]; while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], pt) <= 0) lower.pop(); lower.push(pt); }
+    for (i = order.length - 1; i >= 0; i--) { pt = order[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], pt) <= 0) upper.pop(); upper.push(pt); }
+    lower.pop(); upper.pop();
+    var hull = lower.concat(upper), hn = hull.length, ha = 0;
+    for (i = 0; i < hn; i++) {
+      x1 = xs[hull[i]]; y1 = ys[hull[i]]; x2 = xs[hull[(i + 1) % hn]]; y2 = ys[hull[(i + 1) % hn]];
+      ha += x1 * y2 - x2 * y1;
+    }
+    ha = Math.abs(ha) * 0.5;
+    if (ha <= 0) return null;
+    var best = 1e18, bw = 1, bh = 1;
+    if (hn >= 3) {
+      for (i = 0; i < hn; i++) {
+        x1 = xs[hull[i]]; y1 = ys[hull[i]]; x2 = xs[hull[(i + 1) % hn]]; y2 = ys[hull[(i + 1) % hn]];
+        var dx = x2 - x1, dy = y2 - y1, L = Math.sqrt(dx * dx + dy * dy);
+        if (L < 1e-9) continue;
+        var ux = dx / L, uy = dy / L, vx = -uy, vy = ux, minp = 1e18, maxp = -1e18, minv = 1e18, maxv = -1e18, j, pj, qj;
+        for (j = 0; j < hn; j++) {
+          pj = xs[hull[j]] * ux + ys[hull[j]] * uy; qj = xs[hull[j]] * vx + ys[hull[j]] * vy;
+          if (pj < minp) minp = pj; if (pj > maxp) maxp = pj; if (qj < minv) minv = qj; if (qj > maxv) maxv = qj;
+        }
+        var wd = maxp - minp, ht = maxv - minv;
+        if (wd * ht < best) { best = wd * ht; bw = wd; bh = ht; }
+      }
+    }
+    return { circ: 4 * Math.PI * a / (p * p), sol: a / ha, ar: Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) };
+  }
+  function components(mask, w, h) {
+    var n = w * h, lab = new Int32Array(n), parent = [0], next = 1, y, x, i, k, nb, m, a, r;
+    function find(a) { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; }
+    function uni(a, b) { a = find(a); b = find(b); if (a === b) return; if (a < b) parent[b] = a; else parent[a] = b; }
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      i = y * w + x; if (!mask[i]) continue;
+      nb = [];
+      if (x > 0 && lab[i - 1]) nb.push(lab[i - 1]);
+      if (y > 0) {
+        if (lab[i - w]) nb.push(lab[i - w]);
+        if (x > 0 && lab[i - w - 1]) nb.push(lab[i - w - 1]);
+        if (x + 1 < w && lab[i - w + 1]) nb.push(lab[i - w + 1]);
+      }
+      if (!nb.length) { parent[next] = next; lab[i] = next++; }
+      else {
+        m = nb[0]; for (k = 1; k < nb.length; k++) if (nb[k] < m) m = nb[k];
+        lab[i] = m; for (k = 0; k < nb.length; k++) uni(m, nb[k]);
+      }
+    }
+    var rootOf = new Int32Array(next), remap = new Int32Array(next), nlab = 0;
+    for (a = 1; a < next; a++) { r = find(a); if (!remap[r]) remap[r] = ++nlab; rootOf[a] = remap[r]; }
+    var area = new Int32Array(nlab + 1), sx = new Float64Array(nlab + 1), sy = new Float64Array(nlab + 1);
+    var x0 = new Int32Array(nlab + 1), y0 = new Int32Array(nlab + 1), x1 = new Int32Array(nlab + 1), y1 = new Int32Array(nlab + 1);
+    for (a = 1; a <= nlab; a++) { x0[a] = w; y0[a] = h; }
+    for (i = 0; i < n; i++) if (lab[i]) {
+      lab[i] = rootOf[lab[i]]; a = lab[i]; area[a]++; sx[a] += i % w; sy[a] += (i / w) | 0;
+      x = i % w; y = (i / w) | 0;
+      if (x < x0[a]) x0[a] = x; if (y < y0[a]) y0[a] = y; if (x > x1[a]) x1[a] = x; if (y > y1[a]) y1[a] = y;
+    }
+    return { lab: lab, area: area, sx: sx, sy: sy, x0: x0, y0: y0, x1: x1, y1: y1, nlab: nlab };
+  }
+  function blobs(mask, w, h, amin, amax, circMin, solMin, arMax, kind) {
+    var cc = components(mask, w, h), out = [], id, a, bw, bh, crop, yy, xx, pts, sh, rad;
+    for (id = 1; id <= cc.nlab; id++) {
+      a = cc.area[id]; if (a < amin || a > amax) continue;
+      bw = cc.x1[id] - cc.x0[id] + 1; bh = cc.y1[id] - cc.y0[id] + 1;
+      crop = new Uint8Array(bw * bh);
+      for (yy = 0; yy < bh; yy++) for (xx = 0; xx < bw; xx++) if (cc.lab[(cc.y0[id] + yy) * w + cc.x0[id] + xx] === id) crop[yy * bw + xx] = 1;
+      pts = traceContour(crop, bw, bh); if (!pts) continue;
+      sh = shapeOf(pts); if (!sh) continue;
+      if (sh.circ < circMin || sh.sol < solMin || sh.ar > arMax) continue;
+      rad = Math.sqrt(a / Math.PI);
+      out.push({ x: cc.sx[id] / a, y: cc.sy[id] / a, r: rad, kind: kind, score: Math.round(sh.circ * 1000) / 1000,
+        fill: Math.round(sh.sol * 100) / 100, id: id, lab: cc.lab });
+    }
+    return out;
+  }
+  function paintIds(list, w, h, mask, value) {
+    var i, n = w * h, ids = {};
+    for (i = 0; i < list.length; i++) ids[list[i].id] = 1;
+    var seenLab = null;
+    for (i = 0; i < list.length; i++) { seenLab = list[i].lab; break; }
+    if (!seenLab) return;
+    for (i = 0; i < n; i++) if (seenLab[i] && ids[seenLab[i]]) {
+      if (!mask[i]) mask[i] = value;
+      else if (mask[i] !== value) mask[i] = 3;
+    }
+  }
+  // opts.thr 22 is the tuned point (the Photo tab's default threshold). Higher is stricter.
+  // opts.scale is the linear scale of this buffer against the 2000 px working copy (preview passes pass < 1).
+  function detectGround(px, w, h, opts) {
+    var t0 = Date.now();
+    opts = opts || {};
+    w = w | 0; h = h | 0;
+    var empty = { nuts: [], fresh: [], old: [], mask: new Uint8Array(Math.max(0, w * h)), score: null, stats: { fresh: 0, old: 0, candidates: 0, ms: 0, scale: 1 } };
+    if (w < 2 || h < 2 || !px || px.length < w * h * 4) return empty;
+    var thr = opts.thr == null ? GROUND_THR : +opts.thr, round = opts.round == null ? 28 : +opts.round;
+    var scale = opts.scale == null ? 1 : +opts.scale; if (!(scale > 0) || !isFinite(scale)) scale = 1;
+    var circB = (thr - GROUND_THR) * 0.0015 + (round - 28) * 0.002;
+    var solB = (round - 28) * 0.0015;
+    var vegMax = 0.22 + (GROUND_THR - thr) * 0.003; if (vegMax < 0.02) vegMax = 0.02; if (vegMax > 0.6) vegMax = 0.6;
+    // Size sliders are a scale around the tuned bounds (min 8 px, max 70 px on the Photo tab). Left alone, the
+    // area gates are exactly the orchard-tuned ones.
+    var sizeK = Math.max(0.35, (opts.minR == null ? 8 : +opts.minR) / 8);
+    var maxK = Math.max(0.2, (opts.maxR == null ? 70 : +opts.maxR) / 70);
+    var s2 = scale * scale;
+    var aminF = 200 * s2 * sizeK * sizeK, amaxF = 3500 * s2 * maxK * maxK, aminO = 120 * s2 * sizeK * sizeK, amaxO = 3000 * s2 * maxK * maxK;
+    if (amaxF < aminF) amaxF = aminF; if (amaxO < aminO) amaxO = aminO;
+    var circF = clamp(0.62 + circB, 0.05, 0.98), circO = clamp(0.60 + circB, 0.05, 0.98), solMin = clamp(0.85 + solB, 0.5, 0.99);
+    var rF = Math.max(1, Math.round(3 * scale)), rOpenO = Math.max(1, Math.round(4 * scale)), rCloseO = Math.max(1, Math.round(2 * scale));
+    var topRad = Math.max(1, Math.round(24 * scale)), vegRad = Math.max(1, Math.round(60 * scale));
+    var n = w * h, gray = new Uint8Array(n), freshM = new Uint8Array(n), pre = new Uint8Array(n), veg = new Uint8Array(n);
+    var i, j, r8, g8, b8, v, vmin, diff, vr, vg, hue, sat, H, S, V8, aStar, bStar, fx, fy, fz, X, Y, Z, R, G, B;
+    for (i = 0; i < n; i++) {
+      j = i * 4; r8 = px[j]; g8 = px[j + 1]; b8 = px[j + 2];
+      gray[i] = (r8 * 9798 + g8 * 19235 + b8 * 3735 + 16384) >> 15;
+      v = r8 > g8 ? (r8 > b8 ? r8 : b8) : (g8 > b8 ? g8 : b8);
+      vmin = r8 < g8 ? (r8 < b8 ? r8 : b8) : (g8 < b8 ? g8 : b8);
+      diff = v - vmin;
+      vr = v === r8 ? -1 : 0; vg = v === g8 ? -1 : 0;
+      hue = (vr & (g8 - b8)) + ((~vr) & (((vg & (b8 - r8 + 2 * diff)) + ((~vg) & (r8 - g8 + 4 * diff)))));
+      sat = diff ? (diff * SDIV[v] + 2048) >> 12 : 0;
+      hue = diff ? (hue * HDIV[diff] + 2048) >> 12 : 0;
+      if (hue < 0) hue += 180;
+      H = hue; S = sat; V8 = v;
+      if (H >= 28 && H <= 50 && S >= 85 && V8 >= 60 && V8 <= 215) freshM[i] = 1;
+      if (H >= 30 && H <= 75 && S >= 70 && V8 >= 50) veg[i] = 1;
+      if (S <= 60 && V8 >= 110) {
+        R = LIN[r8]; G = LIN[g8]; B = LIN[b8];
+        X = (R * 0.4124 + G * 0.3576 + B * 0.1805) / 0.95047;
+        Y = R * 0.2126 + G * 0.7152 + B * 0.0722;
+        Z = (R * 0.0193 + G * 0.1192 + B * 0.9505) / 1.08883;
+        fx = X > 0.008856 ? Math.cbrt(X) : 7.787 * X + 16 / 116;
+        fy = Y > 0.008856 ? Math.cbrt(Y) : 7.787 * Y + 16 / 116;
+        fz = Z > 0.008856 ? Math.cbrt(Z) : 7.787 * Z + 16 / 116;
+        aStar = Math.round(500 * (fx - fy) + 128); bStar = Math.round(200 * (fy - fz) + 128);
+        if (aStar > 118 && aStar < 138 && bStar > 106 && bStar < 150) pre[i] = 1;
+      }
+    }
+    freshM = diskClose(diskOpen(freshM, w, h, rF), w, h, rF);
+    var th = squareTophat(gray, w, h, topRad), oldM = new Uint8Array(n);
+    for (i = 0; i < n; i++) if (pre[i] && th[i] >= 28) oldM[i] = 1;
+    oldM = diskClose(diskOpen(oldM, w, h, rOpenO), w, h, rCloseO);
+    var fresh = blobs(freshM, w, h, aminF, amaxF, circF, solMin, 1.7, 'fresh');
+    var old = blobs(oldM, w, h, aminO, amaxO, circO, solMin, 1.7, 'old');
+    var dens = blurRef(veg, w, h, vegRad);
+    function keep(list, minR) {
+      var o = [], c, ix, iy;
+      for (var t = 0; t < list.length; t++) {
+        c = list[t]; ix = c.x | 0; iy = c.y | 0;
+        if (ix < 0 || iy < 0 || ix >= w || iy >= h) continue;
+        if (dens[iy * w + ix] >= vegMax) continue;
+        if (c.r < minR) continue;
+        o.push(c);
+      }
+      return o;
+    }
+    fresh = keep(fresh, 0);
+    old = keep(old, 7 * scale * sizeK);
+    var nuts = fresh.concat(old);
+    nuts.sort(function (a, b) { return b.score - a.score || a.y - b.y || a.x - b.x; });
+    if (opts.topN > 0 && nuts.length > opts.topN) nuts = nuts.slice(0, opts.topN);
+    var mask = new Uint8Array(n);
+    paintIds(nuts.filter(function (c) { return c.kind === 'fresh'; }), w, h, mask, 1);
+    paintIds(nuts.filter(function (c) { return c.kind === 'old'; }), w, h, mask, 2);
+    var nf = 0, no = 0;
+    nuts.forEach(function (c) { if (c.kind === 'old') no++; else nf++; delete c.id; delete c.lab; });
+    return { nuts: nuts, fresh: nuts.filter(function (c) { return c.kind === 'fresh'; }), old: nuts.filter(function (c) { return c.kind === 'old'; }),
+      mask: mask, score: null, stats: { fresh: nf, old: no, candidates: nf + no, ms: Date.now() - t0, scale: Math.round(scale * 1000) / 1000, vegMax: Math.round(vegMax * 1000) / 1000 } };
+  }
+
+  var api = { detect: detect, detectFast: detectFast, detectGround: detectGround, scoreMap: scoreMap, enhance: enhance, rgb2hsv: rgb2hsv, srgb2lab: srgb2lab, otsu: otsu,
     dropEstimate: dropEstimate, yieldEstimate: yieldEstimate, ratingFromTHa: ratingFromTHa, T_BANDS: DROP_BANDS, DROP_BANDS: DROP_BANDS,
-    FILTERS: FILTERS, DEFAULTS: DEFAULTS, adaptiveCut: adaptiveCut };
+    FILTERS: FILTERS, DEFAULTS: DEFAULTS, adaptiveCut: adaptiveCut, WORK: WORK, GROUND_THR: GROUND_THR };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.PhotoCount = api;
 })(typeof self !== 'undefined' ? self : this);

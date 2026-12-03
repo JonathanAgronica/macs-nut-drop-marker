@@ -143,7 +143,7 @@
         <div id="phWrap" class="ph-wrap empty">
           <canvas id="phCanvas" width="640" height="480"></canvas>
           <video id="phVideo" playsinline muted autoplay hidden></video>
-          <div class="ph-empty">Take a photo of fallen nuts on the ground — soil, mulch or grass. Nuts found are circled; tap a circle to remove it, tap a nut to add one. Indicative only.</div>
+          <div class="ph-empty">Take a photo of fallen nuts on the ground — soil, mulch or grass. Fresh green husks are circled in lime, old bleached shells in blue. Tap a circle to remove it, tap a nut to add one. Indicative only.</div>
           <div class="ph-badge" id="phBadge"><b id="phNBadge">0</b><span id="phBadgeLbl">nuts</span></div>
           <div class="ph-busy hidden" id="phBusy">Analysing</div>
           <div class="ph-busy ai hidden" id="phAiBusy"><i class="spin" aria-hidden="true"></i>Asking AI...</div>
@@ -156,12 +156,17 @@
           <button type="button" data-v="compare" role="tab" aria-selected="false">Compare</button>
         </div>
         <div class="field ph-swipe" id="phSwipeRow" hidden><label for="phSwipe">Swipe compare <b id="phSwipeV">50%</b></label><input type="range" id="phSwipe" min="0" max="100" value="50"></div>
-        <div class="ph-count"><b id="phN">0</b><span><em id="phNLbl">nuts</em> <small id="phNsub" class="dim"></small></span></div>
+        <div class="ph-count"><b id="phN">0</b><span><em id="phNLbl">fresh</em> <small id="phNsub" class="dim">0 fresh · 0 old</small></span></div>
         <div class="ph-src hidden" id="phSrc" role="group" aria-label="Which count to save">
           <button type="button" data-src="phone" class="on" aria-pressed="true">On-phone <b id="phSrcPhone">0</b></button>
           <button type="button" data-src="ai" aria-pressed="false">AI <b id="phSrcAi">0</b></button>
           <small id="phSaving">Saving the on-phone count</small>
         </div>
+      </div>
+      <div class="seg ph-class" id="phClass" role="group" aria-label="Which nuts to count">
+        <button type="button" data-k="fresh" class="on" aria-pressed="true">Fresh green</button>
+        <button type="button" data-k="old" aria-pressed="false">Old shells</button>
+        <button type="button" data-k="both" aria-pressed="false">Both</button>
       </div>
       <div class="card">
         <div class="ph-filters" role="group" aria-label="Filter">
