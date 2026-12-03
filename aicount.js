@@ -6,7 +6,7 @@
      POST {AI_COUNT_URL}  X-Ingest-Key: <config INGEST_KEY>  multipart/form-data
        image   JPEG, long edge ~1600 px, quality 0.85 (downscaled here before upload)
        deviceId, sessionId, block, variety, row, treeFrom, treeTo, coverPct, rowSp, treeSp, nisG,
-       areaM2, mode, context   (optional; nut drop sends mode=ground-nuts, context=nut-drop, areaM2)
+       areaM2, dropWidthM, mode, context   (optional; nut drop sends mode=ground-nuts, context=nut-drop, areaM2, dropWidthM)
      ->  { ok, count, confidence, detections:[{x,y,r}] (0..1, r a fraction of width), nutsPerTree, kgHa, model, note }
      errors: 400 bad field, 413 too big (retried once smaller here), 415, 429 + Retry-After, 502, 503 no key
    limits: 30 calls/device/hour, 60/IP/hour. Cost ~3.1 US cents a photo on the default model. */
@@ -68,7 +68,7 @@
     var m = meta || {};
     // coverPct stays accepted so a canopy-style caller is not rejected. Nut drop sends areaM2 + mode instead,
     // and does not invent a canopy percent (the server leaves kgHa null without coverPct; this app recomputes).
-    ['deviceId', 'sessionId', 'block', 'variety', 'row', 'treeFrom', 'treeTo', 'coverPct', 'rowSp', 'treeSp', 'nisG', 'areaM2', 'mode', 'context'].forEach(function (k) {
+    ['deviceId', 'sessionId', 'block', 'variety', 'row', 'treeFrom', 'treeTo', 'coverPct', 'rowSp', 'treeSp', 'nisG', 'areaM2', 'dropWidthM', 'mode', 'context'].forEach(function (k) {
       var v = m[k];
       if (v == null || v === '') return;
       if (k === 'treeFrom' || k === 'treeTo') { v = Math.round(+v); if (!isFinite(v) || v < 0) return; }

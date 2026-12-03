@@ -1,5 +1,5 @@
 /* Ground nut count: capture / choose a photo of fallen nuts (or live camera), tune the filters, tap to correct,
-   convert the count into nuts/m², dropped kg/ha and kg/tree, and save as a nut-drop mark.
+   convert the count into nuts/m² under the canopy, dropped kg/ha and kg/tree, and save as a nut-drop mark.
    "AI count" sends a downscaled JPEG to YM_CONFIG.AI_COUNT_URL (AgronicaWorld, off while blank) for a second
    opinion, draws the returned detections on top, and lets the user correct them by tapping. Both counts are shown
    side by side and the selected one (on-phone or AI, corrected) is what the saved mark and the upload carry.
@@ -62,11 +62,18 @@
   st.klass = (o.klass === 'old' || o.klass === 'both') ? o.klass : 'fresh';
   function defaults() {
     return { filter: 'brown', enhance: false, thr: 22, minR: 8, maxR: 70, round: 28, smooth: 28, topN: 0,
-      hMin: 10, hMax: 50, sat: 18, bri: 16, areaM2: 1, nisG: 7.5, rowSp: 8, view: 'highlight', preset: 'Ground nuts', klass: 'fresh',
+      hMin: 10, hMax: 50, sat: 18, bri: 16, areaM2: 2, dropWidthM: 3, nisG: 7.5, rowSp: 8, view: 'highlight', preset: 'Ground nuts', klass: 'fresh',
       nisMode: 'diameter', nisDiameterMm: 24, nisBand: '22-24', nisShowRef: true, nisMix: {}, nisSource: 'manual' };
   }
   function load() {
-    var a = {}; try { a = JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) {}
+    var raw = null, a = {};
+    try { raw = localStorage.getItem(SKEY); if (raw) a = JSON.parse(raw) || {}; } catch (e) { a = {}; }
+    if (!a || typeof a !== 'object' || Array.isArray(a)) a = {};
+    // dropWidthM was added with the under-canopy strip. A stored blob that predates it still
+    // has the old untouched 1 m² default; migratePhotoSettings moves that phone to 2 m² and 3 m.
+    var legacy = !!(raw && a.dropWidthM == null);
+    if (PC && PC.migratePhotoSettings) PC.migratePhotoSettings(a);
+    else if (a.dropWidthM == null) { if (+a.areaM2 === 1) a.areaM2 = 2; a.dropWidthM = 3; }
     var d = defaults(); for (var k in d) if (a[k] == null) a[k] = d[k];
     if (PC && PC.FILTERS.indexOf(a.filter) < 0) a.filter = 'brown';
     if (a.nisMode !== 'band' && a.nisMode !== 'mix') a.nisMode = 'diameter';
@@ -74,6 +81,9 @@
     if (!a.nisMix || typeof a.nisMix !== 'object' || Array.isArray(a.nisMix)) a.nisMix = {};
     if (a.nisSource !== 'diameter' && a.nisSource !== 'band' && a.nisSource !== 'distribution') a.nisSource = 'manual';
     if (window.NutSize && !NutSize.bandById(a.nisBand)) a.nisBand = '22-24';
+    if (!(+a.areaM2 > 0)) a.areaM2 = 2;
+    if (!(+a.dropWidthM > 0)) a.dropWidthM = 3;
+    if (legacy) { try { localStorage.setItem(SKEY, JSON.stringify(a)); } catch (e) {} }
     return a;
   }
   function saveSet() { try { localStorage.setItem(SKEY, JSON.stringify(o)); } catch (e) {} }
@@ -179,7 +189,8 @@
     return { deviceId: window.Upload && window.Upload.deviceId ? window.Upload.deviceId() : null,
       sessionId: (s.cur || 'manual'), block: t.block || s.block || '', variety: t.variety || s.variety || '',
       row: t.row != null ? String(t.row) : String(s.row || ''), treeFrom: tf > 0 ? tf : null, treeTo: tf > 0 ? tf : null,
-      rowSp: +o.rowSp, treeSp: treeSp(), nisG: +o.nisG, areaM2: +o.areaM2 > 0 ? +o.areaM2 : 1,
+      rowSp: +o.rowSp, treeSp: treeSp(), nisG: +o.nisG, areaM2: +o.areaM2 > 0 ? +o.areaM2 : 2,
+      dropWidthM: +o.dropWidthM > 0 ? +o.dropWidthM : 3,
       mode: 'ground-nuts', context: 'nut-drop' };
   }
   function renderSrc() {
@@ -490,13 +501,14 @@
   var calcCache = '';
   function calc() {
     var n = activeCount();
-    var e = PC.dropEstimate(n, { areaM2: o.areaM2, rowSp: o.rowSp, treeSp: treeSp(), nisG: o.nisG }), r = PC.ratingFromTHa(e.tHa), rt = Y.RATINGS[r - 1];
+    var e = PC.dropEstimate(n, { areaM2: o.areaM2, dropWidthM: o.dropWidthM, rowSp: o.rowSp, treeSp: treeSp(), nisG: o.nisG }), r = PC.ratingFromTHa(e.tHa), rt = Y.RATINGS[r - 1];
     var src = srcIsAi() ? 'AI count' : 'on-phone count';
     var exp = App.expectedTHa ? App.expectedTHa() : null;
     var loss = exp ? Math.round(e.tHa / exp * 1000) / 10 : null;
     var html = '<div class="sr"><span>Count used (' + src + ')</span><b>' + n + '</b></div>' +
       '<div class="sr"><span>NIS weight</span><b>' + e.nisG + ' g</b></div>' +
       '<div class="sr"><span>Nuts / m²</span><b>' + e.nutsPerM2 + '</b></div>' +
+      '<div class="sr"><span>Drop strip</span><b>' + e.strip + '</b></div>' +
       '<div class="sr"><span>kg / tree dropped</span><b>' + e.kgPerTree + ' kg</b></div>' +
       '<div class="sr"><span>Nuts on one tree\'s ground</span><b>' + e.nutsPerTree + '</b></div>' +
       '<div class="sr"><span>Trees / ha (' + e.rowSp + ' × ' + e.treeSp + ' m)</span><b>' + e.treesHa + '</b></div>' +
@@ -646,7 +658,7 @@
     var res = calc(), t = st.tag || {}, s = App.state(), usingAi = srcIsAi();
     var exp = App.expectedTHa ? App.expectedTHa() : null;
     var f = { rating: Y.RATINGS[res.r - 1].id, photoCount: activeCount(), estNutsPerTree: res.e.nutsPerTree, estKgHa: res.e.kgHa,
-      dropTHa: res.e.tHa, nutsPerM2: res.e.nutsPerM2, kgPerTree: res.e.kgPerTree, areaM2: res.e.areaM2,
+      dropTHa: res.e.tHa, nutsPerM2: res.e.nutsPerM2, kgPerTree: res.e.kgPerTree, areaM2: res.e.areaM2, dropWidthM: res.e.dropWidthM,
       yieldLossPct: exp ? Math.round(res.e.tHa / exp * 1000) / 10 : null,
       row: t.row || String(s.row), tree: t.tree || '', photoFilter: st.mode === 'ground' ? ('ground-' + st.klass) : o.filter, photoPreset: o.preset || '',
       nisG: res.e.nisG, nisSource: o.nisSource || 'manual' };
@@ -693,11 +705,13 @@
     $('phHueMin').disabled = $('phHueMax').disabled = !hueOn;
     $('phHueMin').closest('.field').style.opacity = $('phHueMax').closest('.field').style.opacity = hueOn ? 1 : 0.45;
     if ($('phArea')) $('phArea').value = o.areaM2;
+    if ($('phDropW')) $('phDropW').value = o.dropWidthM;
     if ($('phNis') && document.activeElement !== $('phNis')) $('phNis').value = o.nisG;
     renderNisSrc();
     if (!$('phRowSp').dataset.touched) { o.rowSp = App.rowSpacing ? App.rowSpacing() : o.rowSp; }
     $('phRowSp').value = o.rowSp; if (!$('phTreeSp').dataset.touched) $('phTreeSp').value = App.spacing();
     if ($('phExpected') && App.expectedTHa) { var ex = App.expectedTHa(); $('phExpected').value = ex || ''; }
+    calc();
     syncAi(true);
     fillPresetSelect();
   }
@@ -714,7 +728,7 @@
   }
   function renderNisSrc() {
     var el = $('phNisSrc'); if (!el) return;
-    if (!o.nisSource || o.nisSource === 'manual') { el.textContent = 'Typed grams. Open Size to estimate from diameter instead.'; return; }
+    if (!o.nisSource || o.nisSource === 'manual') { el.textContent = 'Typed grams. Open the Agronica size calculator to estimate from diameter instead.'; return; }
     var sz = currentSizeEst();
     if (!sz || !sz.ok) { el.textContent = 'Using the grams from the size calculator.'; return; }
     var how = sz.mode === 'band' ? sz.bandLabel : (sz.mode === 'distribution' ? 'size mix, mean ' + sz.diameterMm.toFixed(1) + ' mm' : sz.diameterMm.toFixed(1) + ' mm');
@@ -840,7 +854,7 @@
     };
     $(s[0]).onchange = function () { if (st.px) { clearTimeout(idleTimer); analyse(true); } };
   });
-  [['phArea', 'areaM2'], ['phRowSp', 'rowSp']].forEach(function (s) { $(s[0]).oninput = function () { if (+this.value > 0) { o[s[1]] = +this.value; if (s[1] === 'rowSp') this.dataset.touched = 1; saveSet(); calc(); } }; });
+  [['phArea', 'areaM2'], ['phDropW', 'dropWidthM'], ['phRowSp', 'rowSp']].forEach(function (s) { $(s[0]).oninput = function () { if (+this.value > 0) { o[s[1]] = +this.value; if (s[1] === 'rowSp') this.dataset.touched = 1; saveSet(); calc(); } }; });
   $('phNis').oninput = function () {
     if (st.sizeApplying) return;
     if (!(+this.value > 0)) return;

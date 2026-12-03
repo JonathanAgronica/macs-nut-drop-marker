@@ -5,7 +5,9 @@
    contact?, marks: [...], track?: [...] }. Disabled while YM_CONFIG.INGEST_URL / INGEST_KEY are blank (config.js).
    Queue lives in localStorage, survives reloads/offline; retries with exponential backoff (30 s .. 30 min),
    honouring Retry-After on 429. Batches respect the server caps: 5000 marks and 1 MB per request.
-   Payload contract: README.md "AgronicaWorld upload payload". */
+   Payload contract: README.md "AgronicaWorld upload payload".
+   estKgHa is the under-canopy drop the phone already computed (sample area × canopy drop strip).
+   dropWidthM is not posted: the ingest schema does not list it. It round-trips in KML/CSV and is sent with the AI count. */
 (function (root) {
   'use strict';
   var QKEY = 'ndm-upload-q-v1', DKEY = 'ndm-device-id';

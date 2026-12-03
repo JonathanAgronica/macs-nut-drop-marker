@@ -17,8 +17,15 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   assert.match(await page.title(), /Mac's Nut Drop Marker/);
   assert.equal(await page.$eval('#rateBtns .rate span', e => e.textContent), 'SEVERE');
   // every precached asset is in the version cache
-  const c = await page.evaluate(async () => { const k = (await caches.keys()).find(x => x.startsWith('macs-nut-drop-marker')); const ca = await caches.open(k); return (await ca.keys()).map(q => new URL(q.url).pathname); });
-  ['/style.css', '/yield.css', '/app.js', '/yield.js', '/ymap.js', '/upload.js', '/photocount.js', '/photo.js', '/nutsize.js', '/data/nut_size_weight_index.json', '/vendor/leaflet/leaflet.js', '/img/helper.png', '/icons/icon-512.png'].forEach(f => assert.ok(c.includes(f), 'cached ' + f));
-  console.log(`ok - offline: SW controls the page, app shell + ${c.length} precached assets load from cache with the network off`);
+  const c = await page.evaluate(async () => {
+    const keys = await caches.keys();
+    const k = keys.find(x => x.startsWith('macs-nut-drop-marker'));
+    const ca = await caches.open(k);
+    return { keys, name: k, paths: (await ca.keys()).map(q => new URL(q.url).pathname) };
+  });
+  assert.equal(c.name, 'macs-nut-drop-marker-v4', 'versioned cache is v4: ' + c.keys);
+  assert.ok(!c.keys.includes('macs-nut-drop-marker-v3'), 'v3 cache was evicted: ' + c.keys);
+  ['/style.css', '/yield.css', '/app.js', '/yield.js', '/ymap.js', '/upload.js', '/photocount.js', '/photo.js', '/nutsize.js', '/data/nut_size_weight_index.json', '/vendor/leaflet/leaflet.js', '/img/helper.png', '/icons/icon-512.png'].forEach(f => assert.ok(c.paths.includes(f), 'cached ' + f));
+  console.log(`ok - offline: SW controls the page, ${c.name} holds the app shell + ${c.paths.length} precached assets with the network off`);
   await b.close();
 })().catch(e => { console.error('FAIL', e); process.exit(1); });

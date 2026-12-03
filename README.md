@@ -55,10 +55,15 @@ The Photo tab's **AI count** is the same AgronicaWorld vision endpoint as the yi
   Touching nuts are separated with a distance transform + non-maximum suppression; a centre-vs-ring contrast test rejects
   patches of self-similar leaf texture. Tap a circle to remove it, tap a nut to add one.
 
-  **Ground sample** (not canopy %): nuts in the photo ÷ the framed area in m² (a 1 m² quadrat, the under-tree drop zone,
-  or a ground frame; default 1 m²) = **nuts/m²**. × 10 × NIS grams = **dropped kg/ha** (and t/ha NIS). ÷ trees/ha
-  (10 000 / (row spacing × tree spacing), default **8 m × 3 m**) = **kg/tree dropped**, and nuts/m² × the bay = nuts on
-  one tree's ground. NIS weight defaults to 7.5 g — weigh 100 nuts from the block, or press **Size** beside the grams
+  **Ground sample** (under the canopy, not the whole orchard floor): nuts in the photo ÷ the framed area in m²
+  (default **2.0 m²**) = **nuts/m²** where nuts actually fall. A canopy drop strip (default **3.0 m**, never wider than
+  the row) is the only part of the row that receives nuts. On an 8 m row that is 3 / 8 = **37.5%** of the floor
+  (**3,750 m²/ha**). The readout shows `Drop strip: 3 m of 8 m row (38%)`. Dropped kg/ha NIS = nuts/m² × 10,000 ×
+  (drop width / row spacing) × grams / 1000, which equals kg/tree × trees/ha. kg/tree uses the strip × tree spacing
+  (default 3 m × 3 m = 9 m²/tree), not the whole bay. Worked example: **15 nuts**, 2.0 m², 3 m strip, 8 m × 3 m,
+  7.5 g → **7.5 nuts/m²**, **68 nuts/tree**, **0.51 kg/tree**, **211 kg/ha (0.21 t/ha NIS)**. A phone that still has
+  the old untouched default of 1 m² (saved before drop width existed) is moved to 2.0 m² and 3.0 m the first time it
+  opens. NIS weight defaults to 7.5 g — weigh 100 nuts from the block, or press **Agronica size calculator** under the grams
   box. The Agronica nut size calculator (offline, `nutsize.js` + `data/nut_size_weight_index.json`, precached) estimates
   NIS grams from a mean diameter (14–32 mm), a WMO/AMS processor band (18–20, 20–22, 22–24, 24–26, 26+), or a
   count/% mix of those bands. The model is `weight_g = a * d^3` at 10% moisture (`a = 0.0004985444565137446`), with a
@@ -67,7 +72,7 @@ The Photo tab's **AI count** is the same AgronicaWorld vision endpoint as the yi
   updates immediately; typing grams yourself switches back to a manual weight. The chosen grams, diameter, band and
   source are stored on the mark and round-trip through KML and CSV (`nis_g`, `nis_diameter_mm`, `nis_size_band`,
   `nis_source`). They are not added to the AgronicaWorld upload, which keeps the existing mark contract. Saved as a mark with `photoCount`,
-  `nutsPerM2`, `estNutsPerTree`, `kgPerTree`, `estKgHa`, `dropTHa`, `areaM2`, `photoFilter`, `photoPreset` and a 1–5
+  `nutsPerM2`, `estNutsPerTree`, `kgPerTree`, `estKgHa`, `dropTHa`, `areaM2`, `dropWidthM`, `photoFilter`, `photoPreset` and a 1–5
   drop rating from the measured t/ha (under 0.25 = 1 Minimal, 0.25–0.8 = 2 Light, 0.8–1.6 = 3 Moderate, 1.6–3 = 4 Heavy,
   3 and over = 5 Severe). The default filter preset is **Ground nuts** (brown / husked nuts on soil, mulch or grass).
 
@@ -108,7 +113,7 @@ The Photo tab's **AI count** is the same AgronicaWorld vision endpoint as the yi
 
 `time, lat, lon, accuracy_m, block, variety, row, tree, tree_from, tree_to, rating, rating_1to5, estimate, count,
 weight_kg, heading, interpolated, photo_count, est_nuts_per_tree, est_kg_ha, dropped_t_ha, nuts_per_m2, kg_per_tree,
-area_m2, yield_loss_pct, session, id, app`
+area_m2, drop_width_m, yield_loss_pct, nis_g, nis_diameter_mm, nis_low_g, nis_high_g, nis_size_band, nis_source, nis_mix, session, id, app`
 
 `app` is `macs-nut-drop-marker`. Filenames are `ndm_<block>_<stamp>.csv` / `.kml`. Rating labels are Minimal, Light,
 Moderate, Heavy, Severe (1–5). `est_kg_ha` is **dropped** kg/ha NIS from a ground count. `yield_loss_pct` is filled when
@@ -181,7 +186,7 @@ disables the button and leaves the rest of the app untouched).
 |---|---|
 | Headers | `X-Ingest-Key: <INGEST_KEY from config.js>`, `Origin: https://jonathanagronica.github.io` |
 | Body | `multipart/form-data`: `image` = JPEG/PNG/WebP, the capture downscaled on the phone to **1600 px long edge, quality 0.85** (<= 6 MB image, <= 8 MB body) |
-| Optional fields | `deviceId` (UUID), `sessionId`, `block`, `variety`, `row`, `treeFrom` + `treeTo` (together, `treeTo >= treeFrom`), `coverPct` (0-100, **not sent** by this app — that is a canopy fraction), `rowSp`, `treeSp` (0.5-50 m), `nisG`, plus `areaM2` (ground sample, m²), `mode` (`ground-nuts`) and `context` (`nut-drop`). Unknown extras are only sent when set; blank optionals are omitted. |
+| Optional fields | `deviceId` (UUID), `sessionId`, `block`, `variety`, `row`, `treeFrom` + `treeTo` (together, `treeTo >= treeFrom`), `coverPct` (0-100, **not sent** by this app — that is a canopy fraction), `rowSp`, `treeSp` (0.5-50 m), `nisG`, plus `areaM2` (ground sample, m²), `dropWidthM` (canopy drop strip, m), `mode` (`ground-nuts`) and `context` (`nut-drop`). Unknown extras are only sent when set; blank optionals are omitted. |
 | Response | `{ ok, count, confidence, detections: [{x,y,r}] (0..1; r is a fraction of width, omitted above 500 nuts), nutsPerTree (null without tree numbers), kgHa (null unless coverPct + rowSp + treeSp), model, note }` |
 | Errors | 400 names the bad field, 413 too big, 415 wrong content type, 429 + `Retry-After`, 502 OpenAI failure, 503 no key |
 | Limits | 30 calls / device / hour, 60 / IP / hour |
@@ -210,7 +215,7 @@ mark also records `photoCountSrc` (`phone` | `ai`), `aiCount` (raw model count),
 available, `aiKgHa`, `aiNutsPerTree`, `aiConfidence`, `aiModel` and `phoneCount`. Those AI fields are optional and
 additive: uploads from v3 marks are unchanged. Estimate on the card: the AI card shows the server's own
 `nutsPerTree`/`kgHa` when the server sends them (it will not, unless `coverPct` was posted). The nut-drop panel below
-recomputes from the count you selected with the ground sample area, the 8 m × 3 m spacing and the NIS weight, so a tap
+recomputes from the count you selected with the ground sample area, the canopy drop strip, the 8 m × 3 m spacing and the NIS weight, so a tap
 correction moves the saved kg/ha immediately.
 
 `aicount.js` holds the downscale, the POST, the error wording, and the spend bookkeeping; `photo.js` owns the UI state

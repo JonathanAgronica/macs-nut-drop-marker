@@ -95,8 +95,9 @@ t('upload batching respects 1 MB and 5000 marks', () => {
 });
 t('ground sample maths + nut-drop t/ha bands', () => {
   const e = PC.dropEstimate(50, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: 7.5 });
-  assert.equal(e.nutsPerM2, 50); assert.equal(e.nutsPerTree, 1200); assert.equal(e.treesHa, 417); assert.equal(e.kgHa, 3750); assert.equal(e.tHa, 3.8); assert.equal(e.kgPerTree, 9);
-  assert.equal(PC.yieldEstimate(50, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: 7.5 }).kgHa, 3750);
+  assert.equal(e.nutsPerM2, 50); assert.equal(e.dropWidthM, 3); assert.equal(e.canopyFrac, 0.375);
+  assert.equal(e.nutsPerTree, 450); assert.equal(e.treesHa, 417); assert.equal(e.kgHa, 1406); assert.equal(e.tHa, 1.41); assert.equal(e.kgPerTree, 3.38);
+  assert.equal(PC.yieldEstimate(50, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: 7.5 }).kgHa, 1406);
   assert.equal(PC.ratingFromTHa(0.1), 1); assert.equal(PC.ratingFromTHa(0.25), 2); assert.equal(PC.ratingFromTHa(0.8), 3); assert.equal(PC.ratingFromTHa(1.6), 4); assert.equal(PC.ratingFromTHa(3.8), 5);
   assert.equal(Y.ratingFromTHa(1.2), PC.ratingFromTHa(1.2));
   assert.equal(Y.thaFromRating(1), 0.1); assert.equal(Y.thaFromRating(3), 1.2); assert.equal(Y.thaFromRating(5), 4);
@@ -106,6 +107,86 @@ t('ground sample maths + nut-drop t/ha bands', () => {
     { rating: 'nil' }, { rating: 'vhigh', estKgHa: 4000 }, { interpolated: true, rating: 'high' }
   ], { areaHa: 2, expectedTHa: 3.5 });
   assert.equal(ds.n, 2); assert.equal(ds.tHa, 2.05); assert.equal(ds.tonnes, 4.1); assert.equal(ds.lossPct, 58.6);
+});
+t('under-canopy strip: 15 nuts, 2 m², 3 m of an 8 m row → 211 kg/ha (0.21 t/ha)', () => {
+  const e = PC.dropEstimate(15, { areaM2: 2, dropWidthM: 3, rowSp: 8, treeSp: 3, nisG: 7.5 });
+  assert.equal(e.nutsPerM2, 7.5);
+  assert.equal(e.effectiveDropWidth, 3);
+  assert.equal(e.canopyFrac, 0.375);
+  assert.equal(e.dropAreaPerTree, 9);
+  assert.equal(e.dropM2Ha, 3750);
+  assert.equal(e.nutsPerTree, 68);
+  assert.equal(e.kgPerTree, 0.51);
+  assert.equal(e.treesHa, 417);
+  assert.equal(e.kgHa, 211);
+  assert.equal(e.tHa, 0.21);
+  assert.equal(e.strip, '3 m of 8 m row (38%)');
+  assert.equal(PC.ratingFromTHa(e.tHa), 1, '0.21 t/ha is minimal, not the old 1.1 t/ha moderate');
+  const nutsM2 = 15 / 2, eff = 3, rowSp = 8, treeSp = 3, nis = 7.5;
+  const kgTree = nutsM2 * eff * treeSp * nis / 1000;
+  const kgHa = nutsM2 * (10000 * (eff / rowSp)) * nis / 1000;
+  assert.ok(Math.abs(kgHa - kgTree * (10000 / (rowSp * treeSp))) < 1e-9, 'kg/ha equals kg/tree × trees/ha');
+  assert.ok(Math.abs(kgHa - 210.9375) < 1e-6);
+  // a strip wider than the row is capped at the row spacing (full floor, the old scaling)
+  const wide = PC.dropEstimate(50, { areaM2: 1, dropWidthM: 12, rowSp: 8, treeSp: 3, nisG: 7.5 });
+  assert.equal(wide.effectiveDropWidth, 8);
+  assert.equal(wide.canopyFrac, 1);
+  assert.equal(wide.dropAreaPerTree, 24);
+  assert.equal(wide.nutsPerTree, 1200);
+  assert.equal(wide.kgHa, 3750);
+  assert.equal(wide.kgPerTree, 9);
+  assert.equal(wide.tHa, 3.75);
+  assert.equal(wide.strip, '8 m of 8 m row (100%)');
+  const d = PC.dropEstimate(0, {});
+  assert.equal(d.areaM2, 2);
+  assert.equal(d.dropWidthM, 3);
+  assert.equal(d.rowSp, 8);
+  assert.equal(d.treeSp, 3);
+  assert.equal(d.strip, '3 m of 8 m row (38%)');
+  assert.equal(d.kgHa, 0);
+  assert.equal(d.tHa, 0);
+});
+t('old untouched 1 m² settings migrate to 2 m² and a 3 m drop strip', () => {
+  const old = { areaM2: 1, nisG: 8.2, rowSp: 9, filter: 'brown' };
+  PC.migratePhotoSettings(old);
+  assert.equal(old.areaM2, 2);
+  assert.equal(old.dropWidthM, 3);
+  assert.equal(old.nisG, 8.2, 'a custom NIS weight is kept');
+  assert.equal(old.rowSp, 9, 'a custom row spacing is kept');
+  const custom = { areaM2: 1.5, nisG: 7.5 };
+  PC.migratePhotoSettings(custom);
+  assert.equal(custom.areaM2, 1.5, 'a sample area the user changed is not rewritten');
+  assert.equal(custom.dropWidthM, 3);
+  const chosen = { areaM2: 1, dropWidthM: 2.5 };
+  PC.migratePhotoSettings(chosen);
+  assert.equal(chosen.areaM2, 1, 'once drop width exists, an explicit 1 m² stays');
+  assert.equal(chosen.dropWidthM, 2.5);
+  const fresh = {};
+  PC.migratePhotoSettings(fresh);
+  assert.equal(fresh.dropWidthM, 3);
+  assert.equal(fresh.areaM2, undefined, 'a blank blob gets its area from the new default, not from the 1→2 rewrite');
+  const asString = { areaM2: '1' };
+  PC.migratePhotoSettings(asString);
+  assert.equal(asString.areaM2, 2);
+  assert.equal(PC.migratePhotoSettings(null), null);
+  const sw = require('fs').readFileSync(require('path').join(__dirname, '..', 'sw.js'), 'utf8');
+  assert.ok(sw.includes("const CACHE = 'macs-nut-drop-marker-v4'"), 'service worker cache bumped to v4');
+  assert.ok(!sw.includes('macs-nut-drop-marker-v3'));
+});
+t('canopy drop width round-trips through KML and CSV', () => {
+  const m = [{ id: 'dw', ts: 1730000000000, lat: -24.9, lon: 152.3, rating: 'nil', row: '3', areaM2: 2, dropWidthM: 3, nutsPerM2: 7.5, kgPerTree: 0.51, estKgHa: 211, dropTHa: 0.21, photoCount: 15, session: 's1', block: 'B7', variety: 'A16' }];
+  const back = Y.parseKml(Y.buildKml({ marks: m }), DOMParser).marks[0];
+  assert.equal(back.dropWidthM, 3);
+  assert.equal(back.areaM2, 2);
+  assert.equal(back.nutsPerM2, 7.5);
+  assert.equal(back.estKgHa, 211);
+  const csv = Y.buildCsv({ marks: m });
+  assert.ok(csv.split('\r\n')[0].split(',').includes('drop_width_m'));
+  const crow = Y.parseCsv(csv).marks[0];
+  assert.equal(crow.dropWidthM, 3);
+  assert.equal(crow.areaM2, 2);
+  assert.equal(crow.kgPerTree, 0.51);
+  assert.equal(crow.photoCount, 15);
 });
 t('photo detector finds synthetic nuts with the original three filters', () => {
   const w = 240, h = 180, px = new Uint8ClampedArray(w * h * 4);
@@ -267,10 +348,10 @@ t('v4: AI request carries the documented multipart fields and nothing else', () 
   const seen = {};
   global.FormData = function () { this.append = (k, v) => { (seen[k] = seen[k] || []).push(v); }; };
   const fd = AI.form({ size: 10 }, { deviceId: 'd1', sessionId: 's1', block: 'B7', variety: 'A16', row: '4', treeFrom: 7, treeTo: 7,
-    areaM2: 1, mode: 'ground-nuts', context: 'nut-drop', rowSp: 8, treeSp: 3, nisG: 7.5, tree: '9', preset: 'x', coverPct: 10 });
+    areaM2: 2, dropWidthM: 3, mode: 'ground-nuts', context: 'nut-drop', rowSp: 8, treeSp: 3, nisG: 7.5, tree: '9', preset: 'x', coverPct: 10 });
   assert.ok(fd);
-  assert.deepEqual(Object.keys(seen).sort(), ['areaM2', 'block', 'context', 'coverPct', 'deviceId', 'image', 'mode', 'nisG', 'row', 'rowSp', 'sessionId', 'treeFrom', 'treeTo', 'treeSp', 'variety'].sort());
-  assert.equal(seen.treeFrom[0], '7'); assert.equal(seen.coverPct[0], '10'); assert.equal(seen.mode[0], 'ground-nuts'); assert.equal(seen.areaM2[0], '1'); assert.equal(seen.context[0], 'nut-drop');
+  assert.deepEqual(Object.keys(seen).sort(), ['areaM2', 'block', 'context', 'coverPct', 'deviceId', 'dropWidthM', 'image', 'mode', 'nisG', 'row', 'rowSp', 'sessionId', 'treeFrom', 'treeTo', 'treeSp', 'variety'].sort());
+  assert.equal(seen.treeFrom[0], '7'); assert.equal(seen.coverPct[0], '10'); assert.equal(seen.mode[0], 'ground-nuts'); assert.equal(seen.areaM2[0], '2'); assert.equal(seen.dropWidthM[0], '3'); assert.equal(seen.context[0], 'nut-drop');
   // blank optional fields are left out entirely, so the server's range checks never see an empty string
   const seen2 = {}; global.FormData = function () { this.append = (k, v) => { seen2[k] = v; }; };
   AI.form({ size: 1 }, { deviceId: 'd1', block: '', variety: null, row: '', treeFrom: NaN, coverPct: 0 });

@@ -202,6 +202,60 @@ let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
 
   // ---- Photo count: filter bench, live preview, taps, presets ----
   await page.click('#tabPhoto'); await sleep(200);
+  const dropUi = await page.evaluate(() => {
+    const b = document.getElementById('phSizeBtn'), r = b.getBoundingClientRect();
+    return { text: b.textContent.trim(), h: r.height, w: r.width,
+      area: document.getElementById('phArea').value, drop: document.getElementById('phDropW').value,
+      out: document.getElementById('phOut').innerText, opts: { area: Photo.opts.areaM2, drop: Photo.opts.dropWidthM } };
+  });
+  assert.equal(dropUi.text, 'Agronica size calculator');
+  assert.ok(dropUi.h >= 48 && dropUi.w >= 280, 'size button ' + Math.round(dropUi.w) + 'x' + Math.round(dropUi.h));
+  assert.equal(dropUi.area, '2'); assert.equal(dropUi.drop, '3');
+  assert.equal(dropUi.opts.area, 2); assert.equal(dropUi.opts.drop, 3);
+  assert.ok(dropUi.out.includes('3 m of 8 m row (38%)'), dropUi.out);
+  ok('photo tab defaults: 2 m² sample, 3 m canopy drop strip, Agronica size calculator button');
+
+  // phones that still have the old untouched 1 m² (saved before dropWidthM existed) pick up 2 m² and 3 m
+  async function migrated(stored) {
+    const p = await browser.newPage();
+    const migErrors = [];
+    p.on('pageerror', e => migErrors.push('pageerror: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error' && !/favicon|ERR_FILE_NOT_FOUND/.test(m.text())) migErrors.push('console: ' + m.text()); });
+    await p.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await p.evaluateOnNewDocument(raw => { localStorage.setItem('ndm-photo-settings-v1', raw); }, JSON.stringify(stored));
+    await p.setRequestInterception(true);
+    p.on('request', r => {
+      if (/\/config\.js(\?|$)/.test(r.url())) return r.respond({ status: 200, contentType: 'application/javascript',
+        body: "window.YM_CONFIG={INGEST_URL:'',INGEST_KEY:'',INGEST_URL_PLACEHOLDER:'',AI_COUNT_URL:'',FARM:'',APP_VERSION:'v3'};" });
+      r.continue();
+    });
+    await p.goto(BASE, { waitUntil: 'networkidle0' });
+    const got = await p.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('ndm-photo-settings-v1') || '{}');
+      return { area: Photo.opts.areaM2, drop: Photo.opts.dropWidthM, nis: Photo.opts.nisG, row: Photo.opts.rowSp,
+        inputArea: document.getElementById('phArea').value, inputDrop: document.getElementById('phDropW').value,
+        storedArea: s.areaM2, storedDrop: s.dropWidthM, nisStored: s.nisG, storedRow: s.rowSp };
+    });
+    got.errors = migErrors;
+    await p.close();
+    return got;
+  }
+  const fromOld = await migrated({ filter: 'brown', areaM2: 1, nisG: 8.2, rowSp: 9, view: 'highlight', preset: 'Ground nuts' });
+  assert.deepEqual(fromOld.errors, [], fromOld.errors.join('\n'));
+  assert.equal(fromOld.area, 2); assert.equal(fromOld.drop, 3);
+  assert.equal(fromOld.inputArea, '2'); assert.equal(fromOld.inputDrop, '3');
+  assert.equal(fromOld.storedArea, 2); assert.equal(fromOld.storedDrop, 3);
+  assert.equal(fromOld.nis, 8.2, 'custom grams survive the migration');
+  assert.equal(fromOld.nisStored, 8.2);
+  assert.equal(fromOld.storedRow, 9, 'a custom row spacing stays in the saved settings');
+  const fromCustom = await migrated({ areaM2: 1.5, nisG: 7.5, rowSp: 8 });
+  assert.deepEqual(fromCustom.errors, [], fromCustom.errors.join('\n'));
+  assert.equal(fromCustom.area, 1.5, 'a sample area the user changed is not rewritten to 2');
+  assert.equal(fromCustom.drop, 3);
+  assert.equal(fromCustom.storedArea, 1.5); assert.equal(fromCustom.storedDrop, 3);
+  const fromChosen = await migrated({ areaM2: 1, dropWidthM: 4, nisG: 7.5 });
+  assert.equal(fromChosen.area, 1); assert.equal(fromChosen.drop, 4);
+  ok('localStorage: old untouched 1 m² becomes 2 m² + 3 m strip; a custom area and an explicit 1 m² are kept');
   const res = [];
   for (const p of ['p1', 'p2', 'p3', 'p4']) {
     const r = await page.evaluate(async (src) => {

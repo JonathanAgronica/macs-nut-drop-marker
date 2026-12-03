@@ -30,6 +30,76 @@ let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
   await page.click('#tabPhoto');
   await sleep(250);
 
+  const prominent = await page.evaluate(() => {
+    const b = document.getElementById('phSizeBtn');
+    const r = b.getBoundingClientRect();
+    const nis = document.getElementById('phNis').getBoundingClientRect();
+    return {
+      text: b.textContent.trim(), title: b.getAttribute('title') || '',
+      w: r.width, h: r.height, belowNis: r.top >= nis.bottom - 1,
+      area: document.getElementById('phArea').value,
+      drop: document.getElementById('phDropW').value,
+      dropLabel: document.getElementById('phDropW').closest('label').childNodes[0].textContent.trim(),
+      row: document.getElementById('phRowSp').value,
+      tree: document.getElementById('phTreeSp').value,
+      out: document.getElementById('phOut').innerText,
+      hidden: document.getElementById('phSize').hidden
+    };
+  });
+  assert.equal(prominent.text, 'Agronica size calculator');
+  assert.equal(prominent.hidden, true, 'calculator stays collapsed until the button is pressed');
+  assert.ok(prominent.h >= 48, 'button height ' + prominent.h);
+  assert.ok(prominent.w >= 280, 'button width ' + prominent.w);
+  assert.ok(prominent.belowNis, 'button sits under the NIS grams field');
+  assert.equal(prominent.area, '2');
+  assert.equal(prominent.drop, '3');
+  assert.equal(prominent.dropLabel, 'Canopy drop width (m)');
+  assert.equal(prominent.row, '8');
+  assert.equal(prominent.tree, '3');
+  assert.ok(prominent.out.includes('Drop strip'), prominent.out);
+  assert.ok(prominent.out.includes('3 m of 8 m row (38%)'), prominent.out);
+  ok('Agronica size calculator is a full-width button under NIS weight; sample is 2 m² and the drop strip is 3 m of 8 m (38%)');
+
+  const fifteen = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 320; c.height = 240;
+    const x = c.getContext('2d'); x.fillStyle = '#6b5344'; x.fillRect(0, 0, 320, 240);
+    const im = new Image(); im.src = c.toDataURL('image/png'); await im.decode();
+    Photo.setImage(im, { ts: Date.now(), pos: App.lastPos(), row: '1', tree: '1' });
+    const t0 = Date.now();
+    while ((Photo.state().busy || Photo.state().preview) && Date.now() - t0 < 8000) await new Promise(r => setTimeout(r, 40));
+    const cv = document.getElementById('phCanvas'), b = cv.getBoundingClientRect();
+    const before = Photo.activeCount();
+    for (let i = 0; i < 15; i++) {
+      const col = i % 5, row = Math.floor(i / 5);
+      cv.dispatchEvent(new MouseEvent('click', { clientX: b.left + (col + 0.5) * b.width / 5, clientY: b.top + (row + 0.5) * b.height / 3, bubbles: true }));
+    }
+    const est = Photo.calc();
+    return { before, n: Photo.activeCount(), out: document.getElementById('phOut').innerText, e: est.e };
+  });
+  assert.equal(fifteen.before, 0, 'a flat frame is not a nut: ' + fifteen.before);
+  assert.equal(fifteen.n, 15);
+  assert.equal(fifteen.e.nutsPerM2, 7.5);
+  assert.equal(fifteen.e.nutsPerTree, 68);
+  assert.equal(fifteen.e.kgPerTree, 0.51);
+  assert.equal(fifteen.e.kgHa, 211);
+  assert.equal(fifteen.e.tHa, 0.21);
+  assert.ok(fifteen.out.includes('211 kg/ha'), fifteen.out);
+  assert.ok(fifteen.out.includes('0.21 t/ha'), fifteen.out);
+  assert.ok(fifteen.out.includes('3 m of 8 m row (38%)'), fifteen.out);
+  ok('15 nuts on 2 m² reads 7.5 nuts/m², 68 nuts/tree, 0.51 kg/tree, 211 kg/ha (0.21 t/ha)');
+
+  await page.evaluate(() => {
+    document.querySelector('.ph-stage').style.position = 'relative';
+    const sc = document.querySelector('#viewPhoto .scroll');
+    const btn = document.getElementById('phSizeBtn');
+    const paneTop = sc.getBoundingClientRect().top;
+    sc.scrollTop += btn.getBoundingClientRect().top - paneTop - 6;
+  });
+  await sleep(200);
+  const shotEstimate = path.join(SHOTS, 'photo-tab-drop-estimate.png');
+  await page.screenshot({ path: shotEstimate });
+  ok('photo tab screenshot shows the drop-strip readout and the Agronica size calculator button');
+
   await page.click('#phSizeBtn');
   await sleep(200);
   const opened = await page.evaluate(() => ({
@@ -131,8 +201,8 @@ let passed = 0; const ok = (name) => { passed++; console.log('ok -', name); };
   assert.ok(used.out.includes(String(+mix.g) + ' g'), used.out);
   assert.equal(used.calc.e.nisG, +mix.g);
   const maths = await page.evaluate((g) => {
-    const a = PhotoCount.dropEstimate(40, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: 7.5 });
-    const b = PhotoCount.dropEstimate(40, { areaM2: 1, rowSp: 8, treeSp: 3, nisG: +g });
+    const a = PhotoCount.dropEstimate(40, { areaM2: 2, dropWidthM: 3, rowSp: 8, treeSp: 3, nisG: 7.5 });
+    const b = PhotoCount.dropEstimate(40, { areaM2: 2, dropWidthM: 3, rowSp: 8, treeSp: 3, nisG: +g });
     return { a: a.kgHa, b: b.kgHa, t: b.tHa, tree: b.kgPerTree, loss: Math.round(b.tHa / 4 * 1000) / 10 };
   }, mix.g);
   assert.ok(maths.b < maths.a && maths.b > 0, JSON.stringify(maths));
